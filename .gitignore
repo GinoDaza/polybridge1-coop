@@ -1,0 +1,7 @@
+decompiled/
+bin/
+obj/
+lib/
+*.user
+.cache/
+dist/
