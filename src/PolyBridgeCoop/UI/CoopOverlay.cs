@@ -81,12 +81,12 @@ namespace PolyBridgeCoop.UI
             var text = "Coop: " + _coop.Status;
             if (_coop.InLevel)
             {
-                text += "   |   Viendo: " + SlotLabel(_coop.Viewing) + "  [" + _coop.Settings.SwapBridge.Value + " cambiar]";
+                text += "   |   Viewing: " + SlotLabel(_coop.Viewing) + "  [" + _coop.Settings.SwapBridge.Value + " to switch]";
             }
             var p = _coop.Partner;
             if (p.LevelKey != null && p.LevelKey != _coop.LevelKey)
             {
-                text += "   |   " + PartnerName() + " está en: " + p.LevelName;
+                text += "   |   " + PartnerName() + " is on: " + p.LevelName;
             }
             var style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleLeft, fontSize = 13 };
             var size = style.CalcSize(new GUIContent(text));
@@ -99,27 +99,27 @@ namespace PolyBridgeCoop.UI
             GUILayout.Label(_coop.Status);
 
             GUILayout.BeginHorizontal();
-            GUILayout.Label("Tu nombre", GUILayout.Width(80));
+            GUILayout.Label("Your name", GUILayout.Width(80));
             s.PlayerName = GUILayout.TextField(s.PlayerName ?? string.Empty, 24);
             GUILayout.EndHorizontal();
 
             if (!_coop.IsActive && !_coop.IsConnected)
             {
-                if (GUILayout.Button("Crear partida (host) en el puerto " + s.Port))
+                if (GUILayout.Button("Host a game on port " + s.Port))
                 {
                     _coop.Host();
                 }
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("IP del host", GUILayout.Width(80));
+                GUILayout.Label("Host IP", GUILayout.Width(80));
                 _address = GUILayout.TextField(_address ?? string.Empty, 64);
                 GUILayout.EndHorizontal();
-                if (GUILayout.Button("Unirse"))
+                if (GUILayout.Button("Join"))
                 {
                     GUIUtility.keyboardControl = 0;
                     _coop.Join(_address.Trim());
                 }
             }
-            else if (GUILayout.Button("Desconectar"))
+            else if (GUILayout.Button("Disconnect"))
             {
                 _coop.Disconnect();
             }
@@ -128,14 +128,14 @@ namespace PolyBridgeCoop.UI
             {
                 var p = _coop.Partner;
                 GUILayout.Space(6);
-                GUILayout.Label("Compañero: " + PartnerName() + (p.LevelName != null ? "  ·  nivel: " + p.LevelName : "  ·  en menús"));
+                GUILayout.Label("Partner: " + PartnerName() + (p.LevelName != null ? "  ·  level: " + p.LevelName : "  ·  in menus"));
                 if (p.Viewing >= 0 && p.LevelKey == _coop.LevelKey)
                 {
-                    GUILayout.Label("Está viendo: " + (p.Viewing == _coop.MySlot ? "tu puente" : "su puente"));
+                    GUILayout.Label("Viewing: " + (p.Viewing == _coop.MySlot ? "your bridge" : "their own bridge"));
                 }
                 if (p.LevelKey != null && p.LevelKey != _coop.LevelKey && _coop.Game.IsCampaignLevel(p.LevelKey))
                 {
-                    if (GUILayout.Button("Ir a su nivel"))
+                    if (GUILayout.Button("Go to their level"))
                     {
                         _coop.GoToPartnerLevel();
                     }
@@ -145,7 +145,7 @@ namespace PolyBridgeCoop.UI
             if (_coop.InLevel)
             {
                 GUILayout.Space(6);
-                if (GUILayout.Button("Ver " + SlotLabel(1 - _coop.Viewing) + "  (" + s.SwapBridge.Value + ")"))
+                if (GUILayout.Button("View " + SlotLabel(1 - _coop.Viewing) + "  (" + s.SwapBridge.Value + ")"))
                 {
                     _coop.SwapView();
                 }
@@ -153,8 +153,8 @@ namespace PolyBridgeCoop.UI
                 GUI.enabled = other?.Save != null;
                 var confirming = Time.realtimeSinceStartup < _confirmCopyUntil;
                 var label = confirming
-                    ? "¿Seguro? Reemplaza lo que ves (sin deshacer)"
-                    : "Copiar " + SlotLabel(1 - _coop.Viewing) + " aquí";
+                    ? "Sure? Replaces what you see (no undo)"
+                    : "Copy " + SlotLabel(1 - _coop.Viewing) + " here";
                 if (GUILayout.Button(label))
                 {
                     if (confirming)
@@ -168,7 +168,7 @@ namespace PolyBridgeCoop.UI
                     }
                 }
                 GUI.enabled = true;
-                GUILayout.Label(s.Ping.Value + ": marcar un punto para tu compañero");
+                GUILayout.Label(s.Ping.Value + ": mark a spot for your partner");
             }
 
             GUI.DragWindow();
@@ -178,28 +178,28 @@ namespace PolyBridgeCoop.UI
         {
             var st = _coop.Stats;
             var p = _coop.Partner;
-            GUILayout.Label("Yo: slot " + _coop.MySlot + (_coop.IsHost ? " (host)" : " (invitado)") + "  ·  viendo slot " + _coop.Viewing);
-            GUILayout.Label("Nivel: " + (_coop.LevelKey ?? "(ninguno)"));
-            GUILayout.Label("Compañero: " + (p.Name ?? "-") + "  ·  viendo slot " + p.Viewing);
-            GUILayout.Label("Su nivel: " + (p.LevelKey ?? "(ninguno)") + (p.LevelKey != null && p.LevelKey != _coop.LevelKey ? "  ≠ EL MÍO" : ""));
+            GUILayout.Label("Me: slot " + _coop.MySlot + (_coop.IsHost ? " (host)" : " (guest)") + "  ·  viewing slot " + _coop.Viewing);
+            GUILayout.Label("Level: " + (_coop.LevelKey ?? "(none)"));
+            GUILayout.Label("Partner: " + (p.Name ?? "-") + "  ·  viewing slot " + p.Viewing);
+            GUILayout.Label("Their level: " + (p.LevelKey ?? "(none)") + (p.LevelKey != null && p.LevelKey != _coop.LevelKey ? "  ≠ MINE" : ""));
             var silence = _coop.SecondsSinceLastMessage;
-            GUILayout.Label("Latencia: " + (st.LastRttMs < 0 ? "-" : st.LastRttMs.ToString("0") + " ms")
-                            + "  ·  último mensaje hace " + (silence < 0 ? "-" : silence.ToString("0.0") + " s"));
-            GUILayout.Label("Enviado: " + Kb(st.BytesSent) + "  ·  recibido: " + Kb(st.BytesReceived));
-            GUILayout.Label("Mensajes env/rec: " + Counts(st.SentCount) + "  /  " + Counts(st.ReceivedCount));
-            GUILayout.Label("Ediciones mías: " + st.LocalCommits + "  ·  remotas aceptadas: " + st.RemoteAccepted
-                            + "  ·  rechazadas: " + st.RemoteRejected + "  ·  aplicadas: " + st.RemoteApplied);
-            GUILayout.Label("Serializar: " + st.LastSerializeMs.ToString("0.0") + " ms  ·  cargar: " + st.LastApplyMs.ToString("0.0")
-                            + " ms  ·  tamaño: " + st.LastSaveBytes + " chars");
+            GUILayout.Label("Latency: " + (st.LastRttMs < 0 ? "-" : st.LastRttMs.ToString("0") + " ms")
+                            + "  ·  last message " + (silence < 0 ? "-" : silence.ToString("0.0") + " s ago"));
+            GUILayout.Label("Sent: " + Kb(st.BytesSent) + "  ·  received: " + Kb(st.BytesReceived));
+            GUILayout.Label("Messages sent/received: " + Counts(st.SentCount) + "  /  " + Counts(st.ReceivedCount));
+            GUILayout.Label("My edits: " + st.LocalCommits + "  ·  remote accepted: " + st.RemoteAccepted
+                            + "  ·  rejected: " + st.RemoteRejected + "  ·  applied: " + st.RemoteApplied);
+            GUILayout.Label("Serialize: " + st.LastSerializeMs.ToString("0.0") + " ms  ·  load: " + st.LastApplyMs.ToString("0.0")
+                            + " ms  ·  size: " + st.LastSaveBytes + " chars");
             for (var slot = 0; slot < 2; slot++)
             {
                 var copy = _coop.GetBridge(slot);
-                GUILayout.Label("Slot " + slot + ": " + (copy == null ? "vacío" : "v" + copy.Version + " (autor " + copy.Author + ")"));
+                GUILayout.Label("Slot " + slot + ": " + (copy == null ? "empty" : "v" + copy.Version + " (author " + copy.Author + ")"));
             }
-            GUILayout.Label("Remoto pendiente: " + (_coop.HasPendingRemote ? "sí (esperando que sueltes el ratón)" : "no")
+            GUILayout.Label("Pending remote: " + (_coop.HasPendingRemote ? "yes (waiting for you to release the mouse)" : "no")
                             + (_coop.IsRebaselining ? "  ·  rebase" : ""));
-            _coop.Settings.Verbose = GUILayout.Toggle(_coop.Settings.Verbose, "Log detallado");
-            if (GUILayout.Button("Volcar estado a archivo (" + _coop.Settings.Dump.Value + ")"))
+            _coop.Settings.Verbose = GUILayout.Toggle(_coop.Settings.Verbose, "Verbose log");
+            if (GUILayout.Button("Dump state to file (" + _coop.Settings.Dump.Value + ")"))
             {
                 Dump();
             }
@@ -215,11 +215,11 @@ namespace PolyBridgeCoop.UI
         {
             try
             {
-                _lastDump = "Volcado: " + _coop.DumpState(System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "coop-dumps")) + "-*";
+                _lastDump = "Dumped: " + _coop.DumpState(System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "coop-dumps")) + "-*";
             }
             catch (System.Exception e)
             {
-                _lastDump = "Error al volcar: " + e.Message;
+                _lastDump = "Dump failed: " + e.Message;
                 Diagnostics.CoopLog.Error(e);
             }
         }
@@ -284,8 +284,8 @@ namespace PolyBridgeCoop.UI
             GUI.color = Color.white;
         }
 
-        private string SlotLabel(int slot) => slot == _coop.MySlot ? "tu puente" : "el puente de " + PartnerName();
+        private string SlotLabel(int slot) => slot == _coop.MySlot ? "your bridge" : PartnerName() + "'s bridge";
 
-        private string PartnerName() => string.IsNullOrEmpty(_coop.Partner.Name) ? "tu compañero" : _coop.Partner.Name;
+        private string PartnerName() => string.IsNullOrEmpty(_coop.Partner.Name) ? "your partner" : _coop.Partner.Name;
     }
 }

@@ -17,8 +17,8 @@ Each player runs their own game; the mod links them over TCP (LAN or a virtual L
 
 1. Both players install the package (below) into their Poly Bridge folder.
 2. If you are not on the same LAN, both join the same Radmin VPN network.
-3. Host: F1 → *Crear partida*. Allow `polybridge.exe` through Windows Firewall (TCP 7777) if asked.
-4. Guest: F1 → enter the host's Radmin IP (26.x.x.x) → *Unirse*.
+3. Host: F1 → *Host a game*. Allow `polybridge.exe` through Windows Firewall (TCP 7777) if asked.
+4. Guest: F1 → enter the host's IP (26.x.x.x on Radmin VPN) → *Join that host*.
 
 Settings (name, port, keys) live in `BepInEx/config/polybridge.coop.cfg`.
 

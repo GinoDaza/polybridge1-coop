@@ -49,7 +49,7 @@ namespace PolyBridgeCoop.Coop
         private string _lastApplied;
 
         public PartnerInfo Partner { get; } = new PartnerInfo();
-        public string Status { get; private set; } = "Desconectado";
+        public string Status { get; private set; } = "Disconnected";
         public bool IsConnected => _peer.IsConnected;
         public bool IsActive => _peer.IsActive;
         public bool IsHost => _peer.IsHost;
@@ -78,13 +78,13 @@ namespace PolyBridgeCoop.Coop
             {
                 _mySlot = HostSlot;
                 _peer.StartHost(_settings.Port);
-                Status = "Esperando compañero en el puerto " + _settings.Port;
+                Status = "Waiting for partner on port " + _settings.Port;
                 CoopLog.Info("Hosting on port " + _settings.Port + " as slot " + _mySlot);
                 ResetView();
             }
             catch (Exception e)
             {
-                Status = "No se pudo abrir el puerto: " + e.Message;
+                Status = "Could not open port: " + e.Message;
                 CoopLog.Error(e);
             }
         }
@@ -94,7 +94,7 @@ namespace PolyBridgeCoop.Coop
             _settings.LastAddress = address;
             _mySlot = GuestSlot;
             _peer.Connect(address, _settings.Port);
-            Status = "Conectando a " + address + "...";
+            Status = "Connecting to " + address + "...";
             CoopLog.Info("Joining " + address + ":" + _settings.Port + " as slot " + _mySlot);
             ResetView();
         }
@@ -104,7 +104,7 @@ namespace PolyBridgeCoop.Coop
             CoopLog.Info("Disconnect requested");
             _peer.Stop();
             _mySlot = HostSlot;
-            Status = "Desconectado";
+            Status = "Disconnected";
             Partner.Clear();
             ResetView();
         }
@@ -303,7 +303,7 @@ namespace PolyBridgeCoop.Coop
                 switch (e.Kind)
                 {
                     case PeerEventKind.Connected:
-                        Status = "Conectado (" + e.Text + ")";
+                        Status = "Connected (" + e.Text + ")";
                         Stats.Reset();
                         Stats.LastMessageAt = Time.realtimeSinceStartup;
                         _silenceWarned = false;
@@ -311,12 +311,12 @@ namespace PolyBridgeCoop.Coop
                         OnConnected();
                         break;
                     case PeerEventKind.Disconnected:
-                        Status = _peer.IsHost ? "Compañero desconectado, esperando..." : "Desconectado";
+                        Status = _peer.IsHost ? "Partner disconnected, waiting..." : "Disconnected";
                         Partner.Clear();
                         CoopLog.Info("Partner disconnected");
                         break;
                     case PeerEventKind.Error:
-                        Status = "Error de red: " + e.Text;
+                        Status = "Network error: " + e.Text;
                         CoopLog.Warn("Network error: " + e.Text);
                         break;
                     case PeerEventKind.Message:
@@ -353,7 +353,7 @@ namespace PolyBridgeCoop.Coop
                         CoopLog.Info("Partner hello: \"" + Partner.Name + "\", protocol " + version);
                         if (version != Protocol.Version)
                         {
-                            Status = "Versión distinta del mod (" + version + " vs " + Protocol.Version + ")";
+                            Status = "Different mod version (" + version + " vs " + Protocol.Version + ")";
                             CoopLog.Warn(Status);
                         }
                         break;
