@@ -89,6 +89,11 @@ internal static class Program
         }
         Check(received == 200 && inOrder, "200 messages in order");
 
+        guest.Send(MsgType.Color, Protocol.Color(255, 140, 26));
+        var color = WaitFor(host, PeerEventKind.Message);
+        Check(color != null && color.Type == MsgType.Color && color.Payload.Length == 3
+            && color.Payload[0] == 255 && color.Payload[1] == 140 && color.Payload[2] == 26, "color message intact");
+
         guest.Stop();
         Check(WaitFor(host, PeerEventKind.Disconnected) != null, "host notices the guest leaving");
 

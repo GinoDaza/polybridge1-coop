@@ -10,8 +10,11 @@ namespace PolyBridgeCoop.UI
     /// <summary>IMGUI overlay: status line, coop panel (F1), debug panel (F4), partner cursor and pings.</summary>
     public sealed class CoopOverlay : MonoBehaviour
     {
-        private static readonly Color PartnerColor = new Color(1f, 0.55f, 0.1f);
-        private static readonly Color MineColor = new Color(0.2f, 0.75f, 1f);
+        private static readonly Color[] Palette =
+        {
+            new Color(0.2f, 0.75f, 1f), new Color(1f, 0.55f, 0.1f), new Color(1f, 0.3f, 0.3f),
+            new Color(0.4f, 0.9f, 0.3f), new Color(1f, 0.4f, 0.85f), new Color(1f, 0.9f, 0.2f),
+        };
 
         private CoopController _coop;
         private bool _showPanel = true;
@@ -21,6 +24,7 @@ namespace PolyBridgeCoop.UI
         private string _lastDump;
         private string _address;
         private float _confirmCopyUntil;
+        private readonly PartnerCursor _partnerCursor = new PartnerCursor();
 
         public void Init(CoopController coop)
         {
@@ -102,6 +106,7 @@ namespace PolyBridgeCoop.UI
             GUILayout.Label("Your name", GUILayout.Width(80));
             s.PlayerName = GUILayout.TextField(s.PlayerName ?? string.Empty, 24);
             GUILayout.EndHorizontal();
+            DrawColorPicker();
 
             if (!_coop.IsActive)
             {
@@ -180,6 +185,34 @@ namespace PolyBridgeCoop.UI
             GUI.DragWindow();
         }
 
+        private void DrawColorPicker()
+        {
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Your color", GUILayout.Width(80));
+            Color32 mine = _coop.MyColor;
+            foreach (var color in Palette)
+            {
+                var rect = GUILayoutUtility.GetRect(28, 22, GUILayout.Width(28));
+                Color32 option = color;
+                if (option.r == mine.r && option.g == mine.g && option.b == mine.b)
+                {
+                    GUI.DrawTexture(rect, Texture2D.whiteTexture); // white frame around the current color
+                }
+                GUI.color = color;
+                GUI.DrawTexture(new Rect(rect.x + 3, rect.y + 3, rect.width - 6, rect.height - 6), Texture2D.whiteTexture);
+                GUI.color = Color.white;
+                if (GUI.Button(rect, GUIContent.none, GUIStyle.none))
+                {
+                    _coop.SetColor(color);
+                }
+            }
+            if (GUILayout.Button("Auto"))
+            {
+                _coop.SetColor(null);
+            }
+            GUILayout.EndHorizontal();
+        }
+
         private void DrawDebug(int id)
         {
             var st = _coop.Stats;
@@ -250,43 +283,18 @@ namespace PolyBridgeCoop.UI
                 return;
             }
             var p = _coop.Partner;
-            if (p.LevelKey == _coop.LevelKey && p.CursorSlot == _coop.Viewing && Time.realtimeSinceStartup - p.CursorTime < 3f
-                && _coop.Game.TryWorldToScreen(p.Cursor, out var screen))
+            if (_coop.IsConnected && p.LevelKey == _coop.LevelKey && p.Viewing == _coop.Viewing && p.CursorSlot == _coop.Viewing)
             {
-                Fill(new Rect(screen.x - 5, screen.y - 5, 10, 10), PartnerColor);
-                GUI.color = PartnerColor;
-                GUI.Label(new Rect(screen.x + 9, screen.y - 9, 160, 22), _coop.PartnerName);
-                GUI.color = Color.white;
+                _partnerCursor.Draw(_coop.Game, p, _coop.PartnerName, _coop.PartnerColor);
+            }
+            else
+            {
+                _partnerCursor.Hide();
             }
             foreach (var ping in _coop.Pings)
             {
-                if (!_coop.Game.TryWorldToScreen(ping.World, out var at))
-                {
-                    continue;
-                }
-                var age = Time.realtimeSinceStartup - ping.Time;
-                var size = 14f + 30f * Mathf.PingPong(age * 2f, 1f);
-                var color = ping.Mine ? MineColor : PartnerColor;
-                color.a = Mathf.Clamp01(1f - age / 3f);
-                DrawRing(at, size, color);
+                PingPainter.Draw(_coop.Game, ping, ping.Mine ? null : _coop.PartnerName, ping.Mine ? _coop.MyColor : _coop.PartnerColor);
             }
-        }
-
-        private static void Fill(Rect rect, Color color)
-        {
-            GUI.color = color;
-            GUI.DrawTexture(rect, Texture2D.whiteTexture);
-            GUI.color = Color.white;
-        }
-
-        private static void DrawRing(Vector2 center, float size, Color color)
-        {
-            const float t = 3f;
-            var r = new Rect(center.x - size / 2, center.y - size / 2, size, size);
-            Fill(new Rect(r.x, r.y, r.width, t), color);
-            Fill(new Rect(r.x, r.yMax - t, r.width, t), color);
-            Fill(new Rect(r.x, r.y, t, r.height), color);
-            Fill(new Rect(r.xMax - t, r.y, t, r.height), color);
         }
 
         private string SlotLabel(int slot) => slot == _coop.MySlot ? "your bridge" : _coop.PartnerName + "'s bridge";

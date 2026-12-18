@@ -191,9 +191,37 @@ namespace PolyBridgeCoop.Coop
             {
                 return;
             }
+            SendPing(world);
+        }
+
+        public void SendPing(Vector2 world)
+        {
             AddPing(world, true);
             Send(MsgType.Ping, Protocol.Ping(world.x, world.y));
         }
+
+        public Color MyColor => _settings.PlayerColor ?? DefaultColor(_mySlot);
+
+        public Color PartnerColor => Partner.Color ?? DefaultColor(PartnerSlot);
+
+        /// <summary>Null goes back to the default color of this player's role.</summary>
+        public void SetColor(Color? color)
+        {
+            _settings.PlayerColor = color;
+            SendColor();
+        }
+
+        private void SendColor()
+        {
+            if (_peer.IsConnected)
+            {
+                Color32 c = MyColor;
+                Send(MsgType.Color, Protocol.Color(c.r, c.g, c.b));
+            }
+        }
+
+        private static Color DefaultColor(int slot) =>
+            slot == HostSlot ? new Color(0.2f, 0.75f, 1f) : new Color(1f, 0.55f, 0.1f);
 
         public bool CanGoToPartnerLevel =>
             Partner.LevelKey != null && Partner.LevelKey != _levelKey && _game.IsCampaignLevel(Partner.LevelKey);
@@ -244,7 +272,7 @@ namespace PolyBridgeCoop.Coop
                 {
                     _dirty = true;
                 }
-                Pings.RemoveAll(p => Time.realtimeSinceStartup - p.Time > 3f);
+                Pings.RemoveAll(p => Time.realtimeSinceStartup - p.Time > PingMark.Lifetime);
             }
             catch (Exception e)
             {
@@ -474,6 +502,7 @@ namespace PolyBridgeCoop.Coop
         private void OnConnected()
         {
             Send(MsgType.Hello, Protocol.Hello(_settings.PlayerName));
+            SendColor();
             // Resend whatever is on screen, for the slot it belongs to.
             _baseline = null;
             _dirty = true;
@@ -538,7 +567,13 @@ namespace PolyBridgeCoop.Coop
                         SendBridgesFor(requested);
                         break;
                     case MsgType.Ping:
-                        AddPing(new Vector2(r.ReadSingle(), r.ReadSingle()), false);
+                        if (InLevel && Partner.LevelKey == _levelKey)
+                        {
+                            AddPing(new Vector2(r.ReadSingle(), r.ReadSingle()), false);
+                        }
+                        break;
+                    case MsgType.Color:
+                        Partner.Color = new Color32(r.ReadByte(), r.ReadByte(), r.ReadByte(), 255);
                         break;
                     case MsgType.Heartbeat:
                         Send(MsgType.HeartbeatAck, Protocol.Heartbeat(r.ReadSingle()));
@@ -674,8 +709,12 @@ namespace PolyBridgeCoop.Coop
             return before;
         }
 
-        private void AddPing(Vector2 world, bool mine) =>
+        private void AddPing(Vector2 world, bool mine)
+        {
+            Pings.RemoveAll(p => p.Mine == mine); // only the latest ping of each player matters
             Pings.Add(new PingMark { World = world, Mine = mine, Time = Time.realtimeSinceStartup });
+            _game.PlayPingSound();
+        }
 
         private static string Pieces(string save) => CoopLog.Verbose ? GameAdapter.CountPieces(save).ToString() : "?";
 
@@ -724,6 +763,7 @@ namespace PolyBridgeCoop.Coop
         public int CursorSlot = -1;
         public Vector2 Cursor;
         public float CursorTime = -100f;
+        public Color? Color;
 
         public string CampaignLevelName()
         {
@@ -740,11 +780,14 @@ namespace PolyBridgeCoop.Coop
             Viewing = -1;
             CursorSlot = -1;
             CursorTime = -100f;
+            Color = null;
         }
     }
 
     public sealed class PingMark
     {
+        public const float Lifetime = 4f;
+
         public Vector2 World;
         public bool Mine;
         public float Time;

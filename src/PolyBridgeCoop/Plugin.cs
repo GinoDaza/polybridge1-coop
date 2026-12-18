@@ -11,7 +11,7 @@ namespace PolyBridgeCoop
     public sealed class Plugin : BaseUnityPlugin
     {
         public const string Guid = "polybridge.coop";
-        public const string Version = "0.3.0";
+        public const string Version = "0.4.0";
 
         private void Awake()
         {

@@ -187,6 +187,16 @@ namespace PolyBridgeCoop.Game
             t.Method("UpdateCounts").GetValue();
         }
 
+        /// <summary>Plays the game's "attention" sound, at the player's own sound volume.</summary>
+        public void PlayPingSound()
+        {
+            var sounds = Object.FindObjectOfType<SFXManager>();
+            if (sounds != null)
+            {
+                sounds.PlaySound(StaticStrings.SoundUIAttention);
+            }
+        }
+
         public bool TryMouseWorld(out Vector2 world)
         {
             world = Vector2.zero;

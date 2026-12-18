@@ -9,7 +9,8 @@ Each player runs their own game; the mod links them over TCP (LAN or a virtual L
 - You see one bridge at a time and can edit whichever one you are looking at. Press **F2** to switch.
 - Edits sync live (whole bridge, ~4 times a second). If both players edit the same bridge at the same
   moment, both games settle on the same result (versioned, deterministic tie-break).
-- Your partner's cursor shows on the bridge you are both looking at. **F3** pings a spot.
+- Your partner's cursor shows on the bridge you are both looking at. **F3** pings a spot,
+  with a sound and an arrow at the screen edge if it is out of view. Each player picks their color in the panel.
 - **F1** opens the panel: host, join, "go to partner's level", copy the other bridge here.
 - Physics is never synced: each game simulates the bridge locally.
 

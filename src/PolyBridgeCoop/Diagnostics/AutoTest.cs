@@ -89,7 +89,13 @@ namespace PolyBridgeCoop.Diagnostics
             {
                 Build(0);
                 CoopLog.Info("AutoTest: host built piece A");
-                yield return new WaitForSeconds(12f);
+                // Keep pinging, alternating between a visible spot and one far off screen, for the guest's screenshots.
+                var spot = FirstAnchor();
+                for (var i = 0; i < 12; i++)
+                {
+                    _coop.SendPing(i % 4 < 2 ? spot + new Vector2(2f, 2f) : spot + new Vector2(500f, 40f));
+                    yield return new WaitForSeconds(1f);
+                }
             }
             else
             {
@@ -98,6 +104,8 @@ namespace PolyBridgeCoop.Diagnostics
                 _coop.SwapView();
                 yield return new WaitForSeconds(2f);
                 Shot("2-on-host-bridge");
+                yield return new WaitForSeconds(2f);
+                Shot("2b-on-host-bridge");
                 Build(1);
                 CoopLog.Info("AutoTest: guest built piece B on the host's bridge");
                 yield return new WaitForSeconds(3f);
@@ -130,6 +138,9 @@ namespace PolyBridgeCoop.Diagnostics
             });
             _coop.MarkDirty();
         }
+
+        private Vector2 FirstAnchor() =>
+            Traverse.Create(_coop.Game.World).Field("_staticAnchors").GetValue<List<GameObject>>()[0].GetComponent<AnchorBehaviourScript>().origin;
 
         private void Shot(string name)
         {

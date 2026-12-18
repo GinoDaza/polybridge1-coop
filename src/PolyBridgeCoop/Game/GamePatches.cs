@@ -1,6 +1,7 @@
 using HarmonyLib;
 using PolyBridgeCoop.Coop;
 using PolyBridgeCoop.Diagnostics;
+using UnityEngine;
 
 namespace PolyBridgeCoop.Game
 {
@@ -33,6 +34,37 @@ namespace PolyBridgeCoop.Game
     internal static class CameraUpdatePatch
     {
         private static bool Prefix() => !InputBlock.Typing;
+    }
+
+    /// <summary>
+    /// Unity restores the window size of the last run, which can differ from the size in the game's own
+    /// settings (e.g. after a run with -screen-width). The options menu then does nothing, because it only
+    /// compares against its own settings. Apply those settings at startup so both agree.
+    /// </summary>
+    [HarmonyPatch(typeof(SettingsManager), "Start")]
+    internal static class RestoreResolutionPatch
+    {
+        private static void Postfix(SettingsManager __instance)
+        {
+            foreach (var arg in System.Environment.GetCommandLineArgs())
+            {
+                if (arg.StartsWith("-screen-", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    return; // the size was chosen on purpose for this run
+                }
+            }
+            var width = __instance.resolutionWidth;
+            var height = __instance.resolutionHeight;
+            var fullscreen = __instance.fullscreen > 0;
+            if (width < 640 || height < 400
+                || (Screen.width == width && Screen.height == height && Screen.fullScreen == fullscreen))
+            {
+                return;
+            }
+            CoopLog.Info("Window is " + Screen.width + "x" + Screen.height + ", restoring the saved "
+                + width + "x" + height + (fullscreen ? " fullscreen" : " windowed"));
+            Screen.SetResolution(width, height, fullscreen);
+        }
     }
 
     /// <summary>Every build, delete, move, undo and redo goes through here: a cheap "bridge changed" signal.</summary>

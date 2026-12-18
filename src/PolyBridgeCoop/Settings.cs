@@ -13,6 +13,7 @@ namespace PolyBridgeCoop
         public Settings(ConfigFile config)
         {
             _name = config.Bind("General", "PlayerName", System.Environment.UserName, "Name shown to your partner.");
+            _color = config.Bind("General", "Color", AutoColor, "Color of your cursor and pings, as #RRGGBB. \"auto\": blue for the host, orange for the guest.");
             _port = config.Bind("Network", "Port", 7777, "TCP port. Both players must use the same one.");
             _lastAddress = config.Bind("Network", "LastAddress", "26.0.0.1", "Last host address used (e.g. the host's Radmin VPN IP).");
             TogglePanel = config.Bind("Keys", "TogglePanel", KeyCode.F1, "Show or hide the coop panel.");
@@ -30,6 +31,16 @@ namespace PolyBridgeCoop
         public ConfigEntry<KeyCode> Dump { get; }
 
         private readonly ConfigEntry<bool> _verbose;
+        private readonly ConfigEntry<string> _color;
+
+        private const string AutoColor = "auto";
+
+        /// <summary>The chosen color, or null to use the default of the player's role.</summary>
+        public Color? PlayerColor
+        {
+            get => ColorUtility.TryParseHtmlString(_color.Value, out var color) ? color : (Color?)null;
+            set => _color.Value = value.HasValue ? "#" + ColorUtility.ToHtmlStringRGB(value.Value) : AutoColor;
+        }
 
         public bool Verbose
         {

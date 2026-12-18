@@ -19,7 +19,9 @@ namespace PolyBridgeCoop.Net
         Ping = 6,
         /// <summary>sender's clock (seconds); answered with HeartbeatAck carrying the same value</summary>
         Heartbeat = 7,
-        HeartbeatAck = 8
+        HeartbeatAck = 8,
+        /// <summary>red, green, blue bytes: the sender's cursor and ping color.</summary>
+        Color = 9
     }
 
     public static class Protocol
@@ -61,6 +63,13 @@ namespace PolyBridgeCoop.Net
         {
             w.Write(x);
             w.Write(y);
+        });
+
+        public static byte[] Color(byte red, byte green, byte blue) => Build(w =>
+        {
+            w.Write(red);
+            w.Write(green);
+            w.Write(blue);
         });
 
         public static byte[] Heartbeat(float time) => Build(w => w.Write(time));
