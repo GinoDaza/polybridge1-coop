@@ -77,11 +77,24 @@ namespace PolyBridgeCoop.Game
 
         public void LoadCampaignLevel(string levelName) => Levels?.LoadLevelByName(levelName);
 
-        /// <summary>True while a snapshot of the bridge would be meaningless (simulation, camera moves).</summary>
+        private static readonly AccessTools.FieldRef<WorldBehaviourScript, bool> Transitioning =
+            AccessTools.FieldRefAccess<WorldBehaviourScript, bool>("transitioning");
+
+        /// <summary>
+        /// False while a level switch is under way: the level name has already changed but the scene
+        /// may still hold the previous bridge.
+        /// </summary>
+        public bool IsLevelStable()
+        {
+            var world = World;
+            return world != null && !Transitioning(world);
+        }
+
+        /// <summary>True while a snapshot of the bridge would be meaningless (simulation, camera moves, level switch).</summary>
         public bool IsSnapshotBlocked()
         {
             var world = World;
-            return world == null || world.IsSimulating() || world.IsCameraAnimating();
+            return world == null || world.IsSimulating() || world.IsCameraAnimating() || Transitioning(world);
         }
 
         /// <summary>True while the local player is in the middle of an action we must not yank away.</summary>
@@ -108,6 +121,24 @@ namespace PolyBridgeCoop.Game
                 count++;
             }
             return count;
+        }
+
+        /// <summary>Writes a bridge to the current campaign level's autosave slot, as the game itself would.</summary>
+        public void SaveAsAutosave(string save)
+        {
+            var level = Levels?.currentActiveLevel;
+            if (level == null || string.IsNullOrEmpty(save) || level.levelCategory == LevelManager.LevelCategory.Other
+                || level.levelCategory == LevelManager.LevelCategory.Sandbox || level.fileType == LevelManager.FileType.WorkshopItem)
+            {
+                return;
+            }
+            var progress = Singleton<UserProgressManager>.Instance;
+            // The loader returns its internal list: copy it before saving.
+            var objects = new List<WorldBehaviourScript.ObjectSaveParameters>(progress.LoadLevelProgressFromJSONString(Decode(save)));
+            if (objects.Count > 0)
+            {
+                progress.SaveCampaignLevelProgressToFullFilePath(objects, progress.GetAutoSaveSlotForLevelName(level.levelName));
+            }
         }
 
         public string EmptyBridge() =>

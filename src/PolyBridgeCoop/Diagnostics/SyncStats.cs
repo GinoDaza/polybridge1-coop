@@ -17,6 +17,7 @@ namespace PolyBridgeCoop.Diagnostics
         public int Swaps;
         public float LastRttMs = -1f;
         public float LastMessageAt = -1f;
+        public int Serializations;
         public float LastSerializeMs;
         public float LastApplyMs;
         public int LastSaveBytes;
@@ -39,7 +40,7 @@ namespace PolyBridgeCoop.Diagnostics
             SentCount.Clear();
             ReceivedCount.Clear();
             BytesSent = BytesReceived = 0;
-            LocalCommits = RemoteAccepted = RemoteRejected = RemoteApplied = Swaps = 0;
+            LocalCommits = RemoteAccepted = RemoteRejected = RemoteApplied = Swaps = Serializations = 0;
             LastRttMs = -1f;
         }
     }

@@ -37,10 +37,23 @@ namespace PolyBridgeCoop
             set => _verbose.Value = value;
         }
 
+        /// <summary>Set from --coop-name: lets two instances on one PC use different names without touching the config.</summary>
+        public string NameOverride { get; set; }
+
         public string PlayerName
         {
-            get => _name.Value;
-            set => _name.Value = value;
+            get => NameOverride ?? _name.Value;
+            set
+            {
+                if (NameOverride == null)
+                {
+                    _name.Value = value;
+                }
+                else
+                {
+                    NameOverride = value;
+                }
+            }
         }
 
         public int Port => _port.Value;

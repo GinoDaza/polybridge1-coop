@@ -1,10 +1,13 @@
+using System.Collections.Generic;
 using PolyBridgeCoop.Coop;
+using PolyBridgeCoop.Diagnostics;
 using PolyBridgeCoop.Game;
+using PolyBridgeCoop.Net;
 using UnityEngine;
 
 namespace PolyBridgeCoop.UI
 {
-    /// <summary>IMGUI overlay: status line, connection panel, partner cursor and pings.</summary>
+    /// <summary>IMGUI overlay: status line, coop panel (F1), debug panel (F4), partner cursor and pings.</summary>
     public sealed class CoopOverlay : MonoBehaviour
     {
         private static readonly Color PartnerColor = new Color(1f, 0.55f, 0.1f);
@@ -13,12 +16,11 @@ namespace PolyBridgeCoop.UI
         private CoopController _coop;
         private bool _showPanel = true;
         private bool _showDebug;
-        private Rect _debugRect = new Rect(380, 60, 380, 10);
+        private Rect _panelRect = new Rect(20, 60, 360, 10);
+        private Rect _debugRect = new Rect(400, 60, 400, 10);
         private string _lastDump;
         private string _address;
         private float _confirmCopyUntil;
-        private Rect _panelRect = new Rect(20, 60, 340, 10);
-        private Texture2D _white;
 
         public void Init(CoopController coop)
         {
@@ -29,64 +31,61 @@ namespace PolyBridgeCoop.UI
         private void Update()
         {
             var mouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-            InputBlockPatch.MouseOverOverlay = (_showPanel && _panelRect.Contains(mouse)) || (_showDebug && _debugRect.Contains(mouse));
-            if (GUIUtility.keyboardControl != 0)
+            InputBlock.MouseOverOverlay = (_showPanel && _panelRect.Contains(mouse)) || (_showDebug && _debugRect.Contains(mouse));
+            if (InputBlock.Typing)
             {
                 return; // typing in one of our text fields
             }
-            var s = _coop.Settings;
-            if (Input.GetKeyDown(s.TogglePanel.Value))
-            {
-                _showPanel = !_showPanel;
-            }
-            if (Input.GetKeyDown(s.SwapBridge.Value))
-            {
-                _coop.SwapView();
-            }
-            if (Input.GetKeyDown(s.Ping.Value))
-            {
-                _coop.SendPing();
-            }
-            if (Input.GetKeyDown(s.DebugPanel.Value))
-            {
-                _showDebug = !_showDebug;
-            }
-            if (Input.GetKeyDown(s.Dump.Value))
-            {
-                Dump();
-            }
+            var keys = _coop.Settings;
+            if (Input.GetKeyDown(keys.TogglePanel.Value)) _showPanel = !_showPanel;
+            if (Input.GetKeyDown(keys.SwapBridge.Value)) _coop.SwapView();
+            if (Input.GetKeyDown(keys.Ping.Value)) _coop.SendPing();
+            if (Input.GetKeyDown(keys.DebugPanel.Value)) _showDebug = !_showDebug;
+            if (Input.GetKeyDown(keys.Dump.Value)) Dump();
         }
+
+        private void OnDisable() => InputBlock.MouseOverOverlay = InputBlock.Typing = false;
 
         private void OnGUI()
         {
-            if (_white == null)
-            {
-                _white = Texture2D.whiteTexture;
-            }
             GUI.depth = -1000;
             DrawWorldMarks();
             DrawStatusLine();
             if (_showPanel)
             {
-                _panelRect = GUILayout.Window(0x0C0091, _panelRect, DrawPanel, "Poly Bridge Coop  (" + _coop.Settings.TogglePanel.Value + ")");
+                _panelRect = GUILayout.Window(0x0C0091, _panelRect, DrawPanel, "Poly Bridge Coop  (" + _coop.Settings.TogglePanel.Value + " to hide)");
             }
             if (_showDebug)
             {
-                _debugRect = GUILayout.Window(0x0C0092, _debugRect, DrawDebug, "Coop debug  (" + _coop.Settings.DebugPanel.Value + ")");
+                _debugRect = GUILayout.Window(0x0C0092, _debugRect, DrawDebug, "Coop debug  (" + _coop.Settings.DebugPanel.Value + " to hide)");
             }
+            // Keys typed into our fields must not reach the game.
+            InputBlock.Typing = GUIUtility.keyboardControl != 0 && (_showPanel || _showDebug);
         }
 
         private void DrawStatusLine()
         {
-            var text = "Coop: " + _coop.Status;
-            if (_coop.InLevel)
+            var partner = _coop.PartnerName;
+            var text = "Coop: " + (_coop.IsConnected && _coop.Partner.Name != null ? "connected to " + partner : _coop.Status);
+            if (_coop.InLevel && _coop.IsConnected)
             {
-                text += "   |   Viewing: " + SlotLabel(_coop.Viewing) + "  [" + _coop.Settings.SwapBridge.Value + " to switch]";
+                text += "   |   You are editing: " + SlotLabel(_coop.Viewing)
+                        + "  (" + _coop.Settings.SwapBridge.Value + ": switch to " + SlotLabel(1 - _coop.Viewing) + ")";
             }
             var p = _coop.Partner;
             if (p.LevelKey != null && p.LevelKey != _coop.LevelKey)
             {
-                text += "   |   " + PartnerName() + " is on: " + p.LevelName;
+                text += "   |   " + partner + " is on another level: " + p.LevelName;
+            }
+            else if (p.LevelKey != null && p.Viewing >= 0)
+            {
+                text += "   |   " + partner + " is editing: " + (p.Viewing == _coop.MySlot ? "your bridge" : "their own bridge");
+            }
+            // The latest message (e.g. why F2 did nothing) shows here for a few seconds.
+            var notices = _coop.Notifications.Visible();
+            if (notices.Count > 0)
+            {
+                text += "   |   " + notices[notices.Count - 1].Text;
             }
             var style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleLeft, fontSize = 13 };
             var size = style.CalcSize(new GUIContent(text));
@@ -96,6 +95,7 @@ namespace PolyBridgeCoop.UI
         private void DrawPanel(int id)
         {
             var s = _coop.Settings;
+            var partner = _coop.PartnerName;
             GUILayout.Label(_coop.Status);
 
             GUILayout.BeginHorizontal();
@@ -103,23 +103,26 @@ namespace PolyBridgeCoop.UI
             s.PlayerName = GUILayout.TextField(s.PlayerName ?? string.Empty, 24);
             GUILayout.EndHorizontal();
 
-            if (!_coop.IsActive && !_coop.IsConnected)
+            if (!_coop.IsActive)
             {
-                if (GUILayout.Button("Host a game on port " + s.Port))
+                if (GUILayout.Button("Host a game (your partner joins you)"))
                 {
+                    GUIUtility.keyboardControl = 0;
                     _coop.Host();
                 }
+                GUILayout.Space(4);
                 GUILayout.BeginHorizontal();
-                GUILayout.Label("Host IP", GUILayout.Width(80));
+                GUILayout.Label("Host's IP", GUILayout.Width(80));
                 _address = GUILayout.TextField(_address ?? string.Empty, 64);
                 GUILayout.EndHorizontal();
-                if (GUILayout.Button("Join"))
+                if (GUILayout.Button("Join that host"))
                 {
                     GUIUtility.keyboardControl = 0;
                     _coop.Join(_address.Trim());
                 }
+                GUILayout.Label("The host's IP is their Radmin VPN address (26.x.x.x). Port " + s.Port + ".");
             }
-            else if (GUILayout.Button("Disconnect"))
+            else if (GUILayout.Button(_coop.IsReconnecting ? "Stop trying to reconnect" : "Disconnect"))
             {
                 _coop.Disconnect();
             }
@@ -128,24 +131,27 @@ namespace PolyBridgeCoop.UI
             {
                 var p = _coop.Partner;
                 GUILayout.Space(6);
-                GUILayout.Label("Partner: " + PartnerName() + (p.LevelName != null ? "  ·  level: " + p.LevelName : "  ·  in menus"));
+                GUILayout.Label("Partner: " + partner);
+                GUILayout.Label(p.LevelName != null ? partner + "'s level: " + p.LevelName : partner + " is in the menus");
                 if (p.Viewing >= 0 && p.LevelKey == _coop.LevelKey)
                 {
-                    GUILayout.Label("Viewing: " + (p.Viewing == _coop.MySlot ? "your bridge" : "their own bridge"));
+                    GUILayout.Label(partner + " is editing: " + (p.Viewing == _coop.MySlot ? "your bridge" : "their own bridge"));
                 }
-                if (p.LevelKey != null && p.LevelKey != _coop.LevelKey && _coop.Game.IsCampaignLevel(p.LevelKey))
+                if (_coop.CanGoToPartnerLevel && GUILayout.Button("Load " + partner + "'s level"))
                 {
-                    if (GUILayout.Button("Go to their level"))
-                    {
-                        _coop.GoToPartnerLevel();
-                    }
+                    _coop.GoToPartnerLevel();
+                }
+                else if (p.LevelKey != null && p.LevelKey != _coop.LevelKey && !_coop.CanGoToPartnerLevel)
+                {
+                    GUILayout.Label("Open the same level as " + partner + " to play together.");
                 }
             }
 
             if (_coop.InLevel)
             {
                 GUILayout.Space(6);
-                if (GUILayout.Button("View " + SlotLabel(1 - _coop.Viewing) + "  (" + s.SwapBridge.Value + ")"))
+                GUILayout.Label("You are editing: " + SlotLabel(_coop.Viewing));
+                if (GUILayout.Button((_coop.IsViewingPartner ? "Switch back to " : "Switch to ") + SlotLabel(1 - _coop.Viewing) + "  (" + s.SwapBridge.Value + ")"))
                 {
                     _coop.SwapView();
                 }
@@ -153,8 +159,8 @@ namespace PolyBridgeCoop.UI
                 GUI.enabled = other?.Save != null;
                 var confirming = Time.realtimeSinceStartup < _confirmCopyUntil;
                 var label = confirming
-                    ? "Sure? Replaces what you see (no undo)"
-                    : "Copy " + SlotLabel(1 - _coop.Viewing) + " here";
+                    ? "Click again to overwrite (can't be undone)"
+                    : "Overwrite " + SlotLabel(_coop.Viewing) + " with a copy of " + SlotLabel(1 - _coop.Viewing);
                 if (GUILayout.Button(label))
                 {
                     if (confirming)
@@ -168,7 +174,7 @@ namespace PolyBridgeCoop.UI
                     }
                 }
                 GUI.enabled = true;
-                GUILayout.Label(s.Ping.Value + ": mark a spot for your partner");
+                GUILayout.Label(s.Ping.Value + ": show " + partner + " the spot under your mouse");
             }
 
             GUI.DragWindow();
@@ -178,28 +184,29 @@ namespace PolyBridgeCoop.UI
         {
             var st = _coop.Stats;
             var p = _coop.Partner;
-            GUILayout.Label("Me: slot " + _coop.MySlot + (_coop.IsHost ? " (host)" : " (guest)") + "  ·  viewing slot " + _coop.Viewing);
-            GUILayout.Label("Level: " + (_coop.LevelKey ?? "(none)"));
-            GUILayout.Label("Partner: " + (p.Name ?? "-") + "  ·  viewing slot " + p.Viewing);
-            GUILayout.Label("Their level: " + (p.LevelKey ?? "(none)") + (p.LevelKey != null && p.LevelKey != _coop.LevelKey ? "  ≠ MINE" : ""));
+            GUILayout.Label("Me: " + (_coop.IsHost ? "host" : "guest") + ", my bridge is slot " + _coop.MySlot + ", editing slot " + _coop.Viewing);
+            GUILayout.Label("My level: " + (_coop.LevelKey ?? "(none)") + (_coop.InLevel && !_coop.IsSettled ? "  (still loading)" : ""));
+            GUILayout.Label("Partner: " + (p.Name ?? "-") + ", editing slot " + p.Viewing);
+            GUILayout.Label("Partner's level: " + (p.LevelKey ?? "(none)") + (p.LevelKey != null && p.LevelKey != _coop.LevelKey ? "  (NOT the same as mine)" : ""));
             var silence = _coop.SecondsSinceLastMessage;
-            GUILayout.Label("Latency: " + (st.LastRttMs < 0 ? "-" : st.LastRttMs.ToString("0") + " ms")
-                            + "  ·  last message " + (silence < 0 ? "-" : silence.ToString("0.0") + " s ago"));
-            GUILayout.Label("Sent: " + Kb(st.BytesSent) + "  ·  received: " + Kb(st.BytesReceived));
-            GUILayout.Label("Messages sent/received: " + Counts(st.SentCount) + "  /  " + Counts(st.ReceivedCount));
-            GUILayout.Label("My edits: " + st.LocalCommits + "  ·  remote accepted: " + st.RemoteAccepted
-                            + "  ·  rejected: " + st.RemoteRejected + "  ·  applied: " + st.RemoteApplied);
-            GUILayout.Label("Serialize: " + st.LastSerializeMs.ToString("0.0") + " ms  ·  load: " + st.LastApplyMs.ToString("0.0")
-                            + " ms  ·  size: " + st.LastSaveBytes + " chars");
+            GUILayout.Label("Round trip: " + (st.LastRttMs < 0 ? "-" : st.LastRttMs.ToString("0") + " ms")
+                            + ", last message from partner " + (silence < 0 ? "-" : silence.ToString("0.0") + " s ago"));
+            GUILayout.Label("Data sent: " + Kb(st.BytesSent) + " in " + Total(st.SentCount) + " messages, received: "
+                            + Kb(st.BytesReceived) + " in " + Total(st.ReceivedCount) + " messages");
+            GUILayout.Label("Bridge updates sent: " + st.LocalCommits + ", received: " + st.RemoteAccepted
+                            + ", loaded on screen: " + st.RemoteApplied + ", ignored as outdated: " + st.RemoteRejected);
+            GUILayout.Label("Last save: " + st.LastSerializeMs.ToString("0.0") + " ms, last load: " + st.LastApplyMs.ToString("0.0")
+                            + " ms, bridge size: " + st.LastSaveBytes + " chars");
             for (var slot = 0; slot < 2; slot++)
             {
                 var copy = _coop.GetBridge(slot);
-                GUILayout.Label("Slot " + slot + ": " + (copy == null ? "empty" : "v" + copy.Version + " (author " + copy.Author + ")"));
+                var owner = slot == _coop.MySlot ? "my bridge" : "partner's bridge";
+                GUILayout.Label("Slot " + slot + " (" + owner + "): " + (copy == null ? "not received"
+                    : "version " + copy.Version + ", last edited by " + (copy.Author == _coop.MySlot ? "me" : "partner")));
             }
-            GUILayout.Label("Pending remote: " + (_coop.HasPendingRemote ? "yes (waiting for you to release the mouse)" : "no")
-                            + (_coop.IsRebaselining ? "  ·  rebase" : ""));
-            _coop.Settings.Verbose = GUILayout.Toggle(_coop.Settings.Verbose, "Verbose log");
-            if (GUILayout.Button("Dump state to file (" + _coop.Settings.Dump.Value + ")"))
+            GUILayout.Label("Partner update waiting: " + (_coop.HasPendingRemote ? "yes, loads when you release the mouse" : "no"));
+            _coop.Settings.Verbose = GUILayout.Toggle(_coop.Settings.Verbose, "Detailed log");
+            if (GUILayout.Button("Save bridges and sync state to files  (" + _coop.Settings.Dump.Value + ")"))
             {
                 Dump();
             }
@@ -207,7 +214,7 @@ namespace PolyBridgeCoop.UI
             {
                 GUILayout.Label(_lastDump);
             }
-            GUILayout.Label("Log: " + Diagnostics.CoopLog.FilePath);
+            GUILayout.Label("Log file: " + CoopLog.FilePath);
             GUI.DragWindow();
         }
 
@@ -215,25 +222,25 @@ namespace PolyBridgeCoop.UI
         {
             try
             {
-                _lastDump = "Dumped: " + _coop.DumpState(System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "coop-dumps")) + "-*";
+                _lastDump = "Saved to: " + _coop.DumpState(System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "coop-dumps")) + "-*";
             }
             catch (System.Exception e)
             {
-                _lastDump = "Dump failed: " + e.Message;
-                Diagnostics.CoopLog.Error(e);
+                _lastDump = "Could not save: " + e.Message;
+                CoopLog.Error(e);
             }
         }
 
         private static string Kb(long bytes) => (bytes / 1024f).ToString("0.0") + " KB";
 
-        private static string Counts(System.Collections.Generic.Dictionary<Net.MsgType, int> counts)
+        private static int Total(Dictionary<MsgType, int> counts)
         {
             var total = 0;
             foreach (var n in counts.Values)
             {
                 total += n;
             }
-            return total.ToString();
+            return total;
         }
 
         private void DrawWorldMarks()
@@ -246,9 +253,9 @@ namespace PolyBridgeCoop.UI
             if (p.LevelKey == _coop.LevelKey && p.CursorSlot == _coop.Viewing && Time.realtimeSinceStartup - p.CursorTime < 3f
                 && _coop.Game.TryWorldToScreen(p.Cursor, out var screen))
             {
-                DrawSquare(screen, 10f, PartnerColor);
+                Fill(new Rect(screen.x - 5, screen.y - 5, 10, 10), PartnerColor);
                 GUI.color = PartnerColor;
-                GUI.Label(new Rect(screen.x + 9, screen.y - 9, 160, 22), PartnerName());
+                GUI.Label(new Rect(screen.x + 9, screen.y - 9, 160, 22), _coop.PartnerName);
                 GUI.color = Color.white;
             }
             foreach (var ping in _coop.Pings)
@@ -265,27 +272,23 @@ namespace PolyBridgeCoop.UI
             }
         }
 
-        private void DrawSquare(Vector2 center, float size, Color color)
+        private static void Fill(Rect rect, Color color)
         {
             GUI.color = color;
-            GUI.DrawTexture(new Rect(center.x - size / 2, center.y - size / 2, size, size), _white);
+            GUI.DrawTexture(rect, Texture2D.whiteTexture);
             GUI.color = Color.white;
         }
 
-        private void DrawRing(Vector2 center, float size, Color color)
+        private static void DrawRing(Vector2 center, float size, Color color)
         {
             const float t = 3f;
-            GUI.color = color;
             var r = new Rect(center.x - size / 2, center.y - size / 2, size, size);
-            GUI.DrawTexture(new Rect(r.x, r.y, r.width, t), _white);
-            GUI.DrawTexture(new Rect(r.x, r.yMax - t, r.width, t), _white);
-            GUI.DrawTexture(new Rect(r.x, r.y, t, r.height), _white);
-            GUI.DrawTexture(new Rect(r.xMax - t, r.y, t, r.height), _white);
-            GUI.color = Color.white;
+            Fill(new Rect(r.x, r.y, r.width, t), color);
+            Fill(new Rect(r.x, r.yMax - t, r.width, t), color);
+            Fill(new Rect(r.x, r.y, t, r.height), color);
+            Fill(new Rect(r.xMax - t, r.y, t, r.height), color);
         }
 
-        private string SlotLabel(int slot) => slot == _coop.MySlot ? "your bridge" : PartnerName() + "'s bridge";
-
-        private string PartnerName() => string.IsNullOrEmpty(_coop.Partner.Name) ? "your partner" : _coop.Partner.Name;
+        private string SlotLabel(int slot) => slot == _coop.MySlot ? "your bridge" : _coop.PartnerName + "'s bridge";
     }
 }

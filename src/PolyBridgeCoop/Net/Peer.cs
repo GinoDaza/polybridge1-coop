@@ -103,6 +103,20 @@ namespace PolyBridgeCoop.Net
             }
         }
 
+        /// <summary>Closes the current link but keeps listening (host). Reported as Disconnected.</summary>
+        public void Kick()
+        {
+            TcpClient client;
+            lock (_lock)
+            {
+                client = _client;
+            }
+            if (client != null)
+            {
+                try { client.Close(); } catch { }
+            }
+        }
+
         public void Send(MsgType type, byte[] payload)
         {
             if (!IsConnected)
