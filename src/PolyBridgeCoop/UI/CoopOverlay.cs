@@ -12,6 +12,9 @@ namespace PolyBridgeCoop.UI
 
         private CoopController _coop;
         private bool _showPanel = true;
+        private bool _showDebug;
+        private Rect _debugRect = new Rect(380, 60, 380, 10);
+        private string _lastDump;
         private string _address;
         private float _confirmCopyUntil;
         private Rect _panelRect = new Rect(20, 60, 340, 10);
@@ -26,7 +29,7 @@ namespace PolyBridgeCoop.UI
         private void Update()
         {
             var mouse = new Vector2(Input.mousePosition.x, Screen.height - Input.mousePosition.y);
-            InputBlockPatch.MouseOverOverlay = _showPanel && _panelRect.Contains(mouse);
+            InputBlockPatch.MouseOverOverlay = (_showPanel && _panelRect.Contains(mouse)) || (_showDebug && _debugRect.Contains(mouse));
             if (GUIUtility.keyboardControl != 0)
             {
                 return; // typing in one of our text fields
@@ -44,6 +47,14 @@ namespace PolyBridgeCoop.UI
             {
                 _coop.SendPing();
             }
+            if (Input.GetKeyDown(s.DebugPanel.Value))
+            {
+                _showDebug = !_showDebug;
+            }
+            if (Input.GetKeyDown(s.Dump.Value))
+            {
+                Dump();
+            }
         }
 
         private void OnGUI()
@@ -58,6 +69,10 @@ namespace PolyBridgeCoop.UI
             if (_showPanel)
             {
                 _panelRect = GUILayout.Window(0x0C0091, _panelRect, DrawPanel, "Poly Bridge Coop  (" + _coop.Settings.TogglePanel.Value + ")");
+            }
+            if (_showDebug)
+            {
+                _debugRect = GUILayout.Window(0x0C0092, _debugRect, DrawDebug, "Coop debug  (" + _coop.Settings.DebugPanel.Value + ")");
             }
         }
 
@@ -157,6 +172,68 @@ namespace PolyBridgeCoop.UI
             }
 
             GUI.DragWindow();
+        }
+
+        private void DrawDebug(int id)
+        {
+            var st = _coop.Stats;
+            var p = _coop.Partner;
+            GUILayout.Label("Yo: slot " + _coop.MySlot + (_coop.IsHost ? " (host)" : " (invitado)") + "  ·  viendo slot " + _coop.Viewing);
+            GUILayout.Label("Nivel: " + (_coop.LevelKey ?? "(ninguno)"));
+            GUILayout.Label("Compañero: " + (p.Name ?? "-") + "  ·  viendo slot " + p.Viewing);
+            GUILayout.Label("Su nivel: " + (p.LevelKey ?? "(ninguno)") + (p.LevelKey != null && p.LevelKey != _coop.LevelKey ? "  ≠ EL MÍO" : ""));
+            var silence = _coop.SecondsSinceLastMessage;
+            GUILayout.Label("Latencia: " + (st.LastRttMs < 0 ? "-" : st.LastRttMs.ToString("0") + " ms")
+                            + "  ·  último mensaje hace " + (silence < 0 ? "-" : silence.ToString("0.0") + " s"));
+            GUILayout.Label("Enviado: " + Kb(st.BytesSent) + "  ·  recibido: " + Kb(st.BytesReceived));
+            GUILayout.Label("Mensajes env/rec: " + Counts(st.SentCount) + "  /  " + Counts(st.ReceivedCount));
+            GUILayout.Label("Ediciones mías: " + st.LocalCommits + "  ·  remotas aceptadas: " + st.RemoteAccepted
+                            + "  ·  rechazadas: " + st.RemoteRejected + "  ·  aplicadas: " + st.RemoteApplied);
+            GUILayout.Label("Serializar: " + st.LastSerializeMs.ToString("0.0") + " ms  ·  cargar: " + st.LastApplyMs.ToString("0.0")
+                            + " ms  ·  tamaño: " + st.LastSaveBytes + " chars");
+            for (var slot = 0; slot < 2; slot++)
+            {
+                var copy = _coop.GetBridge(slot);
+                GUILayout.Label("Slot " + slot + ": " + (copy == null ? "vacío" : "v" + copy.Version + " (autor " + copy.Author + ")"));
+            }
+            GUILayout.Label("Remoto pendiente: " + (_coop.HasPendingRemote ? "sí (esperando que sueltes el ratón)" : "no")
+                            + (_coop.IsRebaselining ? "  ·  rebase" : ""));
+            _coop.Settings.Verbose = GUILayout.Toggle(_coop.Settings.Verbose, "Log detallado");
+            if (GUILayout.Button("Volcar estado a archivo (" + _coop.Settings.Dump.Value + ")"))
+            {
+                Dump();
+            }
+            if (_lastDump != null)
+            {
+                GUILayout.Label(_lastDump);
+            }
+            GUILayout.Label("Log: " + Diagnostics.CoopLog.FilePath);
+            GUI.DragWindow();
+        }
+
+        private void Dump()
+        {
+            try
+            {
+                _lastDump = "Volcado: " + _coop.DumpState(System.IO.Path.Combine(BepInEx.Paths.BepInExRootPath, "coop-dumps")) + "-*";
+            }
+            catch (System.Exception e)
+            {
+                _lastDump = "Error al volcar: " + e.Message;
+                Diagnostics.CoopLog.Error(e);
+            }
+        }
+
+        private static string Kb(long bytes) => (bytes / 1024f).ToString("0.0") + " KB";
+
+        private static string Counts(System.Collections.Generic.Dictionary<Net.MsgType, int> counts)
+        {
+            var total = 0;
+            foreach (var n in counts.Values)
+            {
+                total += n;
+            }
+            return total.ToString();
         }
 
         private void DrawWorldMarks()

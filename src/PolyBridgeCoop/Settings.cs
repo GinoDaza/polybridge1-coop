@@ -18,11 +18,24 @@ namespace PolyBridgeCoop
             TogglePanel = config.Bind("Keys", "TogglePanel", KeyCode.F1, "Show or hide the coop panel.");
             SwapBridge = config.Bind("Keys", "SwapBridge", KeyCode.F2, "Switch between your bridge and your partner's.");
             Ping = config.Bind("Keys", "Ping", KeyCode.F3, "Mark the spot under the mouse for your partner.");
+            DebugPanel = config.Bind("Keys", "DebugPanel", KeyCode.F4, "Show or hide the sync debug panel.");
+            Dump = config.Bind("Keys", "Dump", KeyCode.F5, "Write both bridges and the sync state to BepInEx/coop-dumps.");
+            _verbose = config.Bind("Debug", "Verbose", true, "Log every bridge sent, received, rejected and applied.");
         }
 
         public ConfigEntry<KeyCode> TogglePanel { get; }
         public ConfigEntry<KeyCode> SwapBridge { get; }
         public ConfigEntry<KeyCode> Ping { get; }
+        public ConfigEntry<KeyCode> DebugPanel { get; }
+        public ConfigEntry<KeyCode> Dump { get; }
+
+        private readonly ConfigEntry<bool> _verbose;
+
+        public bool Verbose
+        {
+            get => _verbose.Value;
+            set => _verbose.Value = value;
+        }
 
         public string PlayerName
         {

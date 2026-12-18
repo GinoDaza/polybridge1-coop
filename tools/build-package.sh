@@ -20,6 +20,8 @@ rm -rf "$out" && mkdir -p "$out"
 unzip -q "$zip" -d "$out"
 mkdir -p "$out/BepInEx/plugins/PolyBridgeCoop"
 cp "$root/src/PolyBridgeCoop/bin/Release/PolyBridgeCoop.dll" "$out/BepInEx/plugins/PolyBridgeCoop/"
+# Extra files (BepInEx config).
+cp -r "$root/package/." "$out/"
 
 (cd "$out" && rm -f ../PolyBridgeCoop.zip && python3 -c "
 import shutil; shutil.make_archive('../PolyBridgeCoop', 'zip', '.')")

@@ -50,6 +50,11 @@ namespace PolyBridgeCoop.Game
                 return null;
             }
             var level = levels.currentActiveLevel;
+            // "Other" holds the main-menu intro, the trailer level and PolyTwitch; Workshop levels also use it.
+            if (level.levelCategory == LevelManager.LevelCategory.Other && level.fileType != LevelManager.FileType.WorkshopItem)
+            {
+                return null;
+            }
             displayName = string.IsNullOrEmpty(level.displayName) ? level.levelName : level.displayName;
             var key = level.levelCategory + "/" + level.fileType + "/" + level.levelName;
             if (level.fileType == LevelManager.FileType.WorkshopItem)
@@ -88,6 +93,22 @@ namespace PolyBridgeCoop.Game
 
         /// <summary>The whole bridge as the game's own compressed save string.</summary>
         public string Serialize() => World.SaveUserProgressToBase64String();
+
+        /// <summary>Readable JSON of a save string (for logs and dumps).</summary>
+        public static string Decode(string save) =>
+            string.IsNullOrEmpty(save) ? string.Empty : UserProgressManager.GetJSONFromSaveFileString(save);
+
+        /// <summary>Number of pieces (anchors included) in a save string.</summary>
+        public static int CountPieces(string save)
+        {
+            var json = Decode(save);
+            var count = 0;
+            for (var i = json.IndexOf("\"id\"", System.StringComparison.Ordinal); i >= 0; i = json.IndexOf("\"id\"", i + 4, System.StringComparison.Ordinal))
+            {
+                count++;
+            }
+            return count;
+        }
 
         public string EmptyBridge() =>
             Singleton<UserProgressManager>.Instance.SaveCampaignToString(new List<WorldBehaviourScript.ObjectSaveParameters>(), string.Empty);

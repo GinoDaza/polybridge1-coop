@@ -1,9 +1,12 @@
 using System;
 using System.Collections.Generic;
-using BepInEx.Logging;
+using System.Diagnostics;
+using System.IO;
+using PolyBridgeCoop.Diagnostics;
 using PolyBridgeCoop.Game;
 using PolyBridgeCoop.Net;
 using UnityEngine;
+using Debug = UnityEngine.Debug;
 
 namespace PolyBridgeCoop.Coop
 {
@@ -20,14 +23,17 @@ namespace PolyBridgeCoop.Coop
         private const float SnapshotInterval = 0.25f;
         private const float CursorInterval = 0.1f;
         private const float LevelSettleTime = 1.5f;
+        private const float HeartbeatInterval = 1f;
+        private const float SilenceWarning = 5f;
 
         private readonly GameAdapter _game = new GameAdapter();
         private readonly Peer _peer = new Peer();
         private readonly BridgeStore _bridges = new BridgeStore();
         private readonly UndoHistory[] _undo = { null, null };
 
-        private ManualLogSource _log;
         private Settings _settings;
+        private float _nextHeartbeat;
+        private bool _silenceWarned;
 
         private int _mySlot = HostSlot;
         private string _levelKey;
@@ -40,6 +46,7 @@ namespace PolyBridgeCoop.Coop
         private float _nextSnapshot;
         private float _nextCursor;
         private Vector2 _lastCursor;
+        private string _lastApplied;
 
         public PartnerInfo Partner { get; } = new PartnerInfo();
         public string Status { get; private set; } = "Desconectado";
@@ -55,10 +62,13 @@ namespace PolyBridgeCoop.Coop
         public Settings Settings => _settings;
         public GameAdapter Game => _game;
         public readonly List<PingMark> Pings = new List<PingMark>();
+        public SyncStats Stats { get; } = new SyncStats();
+        public bool HasPendingRemote => _pendingRemote != null;
+        public bool IsRebaselining => _rebaseline;
+        public float SecondsSinceLastMessage => Stats.LastMessageAt < 0 ? -1f : Time.realtimeSinceStartup - Stats.LastMessageAt;
 
-        public void Init(ManualLogSource log, Settings settings)
+        public void Init(Settings settings)
         {
-            _log = log;
             _settings = settings;
         }
 
@@ -69,12 +79,13 @@ namespace PolyBridgeCoop.Coop
                 _mySlot = HostSlot;
                 _peer.StartHost(_settings.Port);
                 Status = "Esperando compañero en el puerto " + _settings.Port;
+                CoopLog.Info("Hosting on port " + _settings.Port + " as slot " + _mySlot);
                 ResetView();
             }
             catch (Exception e)
             {
                 Status = "No se pudo abrir el puerto: " + e.Message;
-                _log.LogError(e);
+                CoopLog.Error(e);
             }
         }
 
@@ -84,11 +95,13 @@ namespace PolyBridgeCoop.Coop
             _mySlot = GuestSlot;
             _peer.Connect(address, _settings.Port);
             Status = "Conectando a " + address + "...";
+            CoopLog.Info("Joining " + address + ":" + _settings.Port + " as slot " + _mySlot);
             ResetView();
         }
 
         public void Disconnect()
         {
+            CoopLog.Info("Disconnect requested");
             _peer.Stop();
             _mySlot = HostSlot;
             Status = "Desconectado";
@@ -106,7 +119,10 @@ namespace PolyBridgeCoop.Coop
             FlushLocalChanges();
             var from = _viewing;
             var to = 1 - _viewing;
-            _undo[from] = _game.Apply(GetBridge(to)?.Save, _undo[to]);
+            var target = GetBridge(to);
+            CoopLog.Info("Swap view slot " + from + " -> " + to + " (target v" + (target?.Version ?? 0) + ", " + Pieces(target?.Save) + " pieces)");
+            Stats.Swaps++;
+            _undo[from] = TimedApply(target?.Save, _undo[to]);
             _undo[to] = null;
             _viewing = to;
             _rebaseline = true;
@@ -126,7 +142,8 @@ namespace PolyBridgeCoop.Coop
             {
                 return;
             }
-            _game.Apply(other.Save, _game.CaptureUndo());
+            CoopLog.Info("Copy slot " + (1 - _viewing) + " v" + other.Version + " into slot " + _viewing);
+            TimedApply(other.Save, _game.CaptureUndo());
             // Not a rebaseline: the next snapshot sends the copy as an ordinary edit.
         }
 
@@ -137,13 +154,14 @@ namespace PolyBridgeCoop.Coop
                 return;
             }
             AddPing(world, true);
-            _peer.Send(MsgType.Ping, Protocol.Ping(world.x, world.y));
+            Send(MsgType.Ping, Protocol.Ping(world.x, world.y));
         }
 
         public void GoToPartnerLevel()
         {
             if (Partner.LevelKey != null && _game.IsCampaignLevel(Partner.LevelKey))
             {
+                CoopLog.Info("Loading partner level " + Partner.CampaignLevelName());
                 _game.LoadCampaignLevel(Partner.CampaignLevelName());
             }
         }
@@ -153,6 +171,7 @@ namespace PolyBridgeCoop.Coop
             try
             {
                 HandleNetwork();
+                Heartbeat();
                 TrackLevel();
                 if (InLevel && Time.realtimeSinceStartup - _levelEnteredAt > LevelSettleTime)
                 {
@@ -163,7 +182,7 @@ namespace PolyBridgeCoop.Coop
             }
             catch (Exception e)
             {
-                _log.LogError(e);
+                CoopLog.Error(e);
             }
         }
 
@@ -182,11 +201,11 @@ namespace PolyBridgeCoop.Coop
             _levelName = name;
             _levelEnteredAt = Time.realtimeSinceStartup;
             ResetView();
-            _log.LogInfo("Level: " + (key ?? "(none)"));
+            CoopLog.Info("Level changed: " + (key ?? "(none)") + (name != null ? " \"" + name + "\"" : ""));
             SendState();
             if (key != null)
             {
-                _peer.Send(MsgType.RequestBridges, Protocol.RequestBridges(key));
+                Send(MsgType.RequestBridges, Protocol.RequestBridges(key));
             }
         }
 
@@ -209,8 +228,11 @@ namespace PolyBridgeCoop.Coop
             {
                 var remote = _pendingRemote;
                 _pendingRemote = null;
-                _game.Apply(remote, _game.CaptureUndo());
+                TimedApply(remote, _game.CaptureUndo());
+                Stats.RemoteApplied++;
+                CoopLog.Debug("Applied remote bridge on slot " + _viewing + " (" + Pieces(remote) + " pieces, " + Stats.LastApplyMs.ToString("0.0") + " ms)");
                 _rebaseline = true;
+                _lastApplied = remote;
                 _nextSnapshot = Time.realtimeSinceStartup + SnapshotInterval;
                 return;
             }
@@ -224,6 +246,11 @@ namespace PolyBridgeCoop.Coop
                 // The scene now holds a bridge we loaded: remember it without echoing it back.
                 _rebaseline = false;
                 _baseline = _game.Serialize();
+                if (_lastApplied != null && _baseline != _lastApplied)
+                {
+                    CoopLog.Debug("Loaded bridge re-serialized differently (" + Pieces(_lastApplied) + " -> " + Pieces(_baseline) + " pieces)");
+                }
+                _lastApplied = null;
                 if (_pendingRemote == null)
                 {
                     _bridges.Rebase(_levelKey, _viewing, _baseline);
@@ -239,13 +266,18 @@ namespace PolyBridgeCoop.Coop
             {
                 return;
             }
+            var watch = Stopwatch.StartNew();
             var save = _game.Serialize();
+            Stats.LastSerializeMs = (float)watch.Elapsed.TotalMilliseconds;
             if (save == _baseline)
             {
                 return;
             }
             _baseline = save;
             var copy = _bridges.CommitLocal(_levelKey, _viewing, _mySlot, save);
+            Stats.LocalCommits++;
+            Stats.LastSaveBytes = save.Length;
+            CoopLog.Debug("Local edit slot " + _viewing + " -> v" + copy.Version + " (" + Pieces(save) + " pieces, " + save.Length + " chars, serialize " + Stats.LastSerializeMs.ToString("0.0") + " ms)");
             SendBridge(_levelKey, _viewing, copy);
         }
 
@@ -261,7 +293,7 @@ namespace PolyBridgeCoop.Coop
                 return;
             }
             _lastCursor = world;
-            _peer.Send(MsgType.Cursor, Protocol.Cursor(_viewing, world.x, world.y));
+            Send(MsgType.Cursor, Protocol.Cursor(_viewing, world.x, world.y));
         }
 
         private void HandleNetwork()
@@ -272,19 +304,24 @@ namespace PolyBridgeCoop.Coop
                 {
                     case PeerEventKind.Connected:
                         Status = "Conectado (" + e.Text + ")";
-                        _log.LogInfo(Status);
+                        Stats.Reset();
+                        Stats.LastMessageAt = Time.realtimeSinceStartup;
+                        _silenceWarned = false;
+                        CoopLog.Info("Connected to " + e.Text);
                         OnConnected();
                         break;
                     case PeerEventKind.Disconnected:
                         Status = _peer.IsHost ? "Compañero desconectado, esperando..." : "Desconectado";
                         Partner.Clear();
-                        _log.LogInfo(Status);
+                        CoopLog.Info("Partner disconnected");
                         break;
                     case PeerEventKind.Error:
                         Status = "Error de red: " + e.Text;
-                        _log.LogWarning(Status);
+                        CoopLog.Warn("Network error: " + e.Text);
                         break;
                     case PeerEventKind.Message:
+                        Stats.Received(e.Type, e.Payload.Length + 5, Time.realtimeSinceStartup);
+                        _silenceWarned = false;
                         HandleMessage(e.Type, e.Payload);
                         break;
                 }
@@ -293,14 +330,14 @@ namespace PolyBridgeCoop.Coop
 
         private void OnConnected()
         {
-            _peer.Send(MsgType.Hello, Protocol.Hello(_settings.PlayerName));
+            Send(MsgType.Hello, Protocol.Hello(_settings.PlayerName));
             // Resend whatever is on screen, for the slot it belongs to (also right after a reconnect).
             _rebaseline = false;
             _baseline = null;
             SendState();
             if (InLevel)
             {
-                _peer.Send(MsgType.RequestBridges, Protocol.RequestBridges(_levelKey));
+                Send(MsgType.RequestBridges, Protocol.RequestBridges(_levelKey));
             }
         }
 
@@ -313,15 +350,18 @@ namespace PolyBridgeCoop.Coop
                     case MsgType.Hello:
                         Partner.Name = r.ReadString();
                         var version = r.ReadInt32();
+                        CoopLog.Info("Partner hello: \"" + Partner.Name + "\", protocol " + version);
                         if (version != Protocol.Version)
                         {
                             Status = "Versión distinta del mod (" + version + " vs " + Protocol.Version + ")";
+                            CoopLog.Warn(Status);
                         }
                         break;
                     case MsgType.State:
                         Partner.LevelKey = NullIfEmpty(r.ReadString());
                         Partner.LevelName = r.ReadString();
                         Partner.Viewing = r.ReadInt32();
+                        CoopLog.Info("Partner state: level " + (Partner.LevelKey ?? "(none)") + ", viewing slot " + Partner.Viewing);
                         break;
                     case MsgType.Bridge:
                         var levelKey = r.ReadString();
@@ -335,10 +375,21 @@ namespace PolyBridgeCoop.Coop
                         Partner.CursorTime = Time.realtimeSinceStartup;
                         break;
                     case MsgType.RequestBridges:
-                        SendBridgesFor(r.ReadString());
+                        var requested = r.ReadString();
+                        CoopLog.Debug("Partner requested bridges for " + requested);
+                        SendBridgesFor(requested);
                         break;
                     case MsgType.Ping:
                         AddPing(new Vector2(r.ReadSingle(), r.ReadSingle()), false);
+                        break;
+                    case MsgType.Heartbeat:
+                        Send(MsgType.HeartbeatAck, Protocol.Heartbeat(r.ReadSingle()));
+                        break;
+                    case MsgType.HeartbeatAck:
+                        Stats.LastRttMs = (Time.realtimeSinceStartup - r.ReadSingle()) * 1000f;
+                        break;
+                    default:
+                        CoopLog.Warn("Unknown message type " + (int)type);
                         break;
                 }
             }
@@ -348,13 +399,21 @@ namespace PolyBridgeCoop.Coop
         {
             if (slot != HostSlot && slot != GuestSlot)
             {
+                CoopLog.Warn("Bridge for invalid slot " + slot);
                 return;
             }
+            var mine = _bridges.Get(levelKey, slot);
+            var label = "remote slot " + slot + " v" + copy.Version + "/a" + copy.Author + " (" + (levelKey == _levelKey ? "this level" : levelKey) + ")";
             if (!_bridges.AcceptRemote(levelKey, slot, copy))
             {
+                Stats.RemoteRejected++;
+                CoopLog.Debug("Rejected " + label + ": ours is v" + mine?.Version + "/a" + mine?.Author);
                 return;
             }
-            if (levelKey == _levelKey && slot == _viewing && copy.Save != _baseline)
+            Stats.RemoteAccepted++;
+            var onScreen = levelKey == _levelKey && slot == _viewing && copy.Save != _baseline;
+            CoopLog.Debug("Accepted " + label + ", " + Pieces(copy.Save) + " pieces" + (onScreen ? ", will apply" : ", stored"));
+            if (onScreen)
             {
                 _pendingRemote = copy.Save;
             }
@@ -378,9 +437,81 @@ namespace PolyBridgeCoop.Coop
         }
 
         private void SendBridge(string levelKey, int slot, BridgeCopy copy) =>
-            _peer.Send(MsgType.Bridge, Protocol.Bridge(levelKey, slot, copy.Version, copy.Author, copy.Save));
+            Send(MsgType.Bridge, Protocol.Bridge(levelKey, slot, copy.Version, copy.Author, copy.Save));
 
-        private void SendState() => _peer.Send(MsgType.State, Protocol.State(_levelKey, _levelName, _viewing));
+        private void SendState() => Send(MsgType.State, Protocol.State(_levelKey, _levelName, _viewing));
+
+        private void Send(MsgType type, byte[] payload)
+        {
+            if (!_peer.IsConnected)
+            {
+                return;
+            }
+            _peer.Send(type, payload);
+            Stats.Sent(type, payload.Length + 5);
+        }
+
+        private void Heartbeat()
+        {
+            if (!_peer.IsConnected)
+            {
+                return;
+            }
+            var now = Time.realtimeSinceStartup;
+            if (now >= _nextHeartbeat)
+            {
+                _nextHeartbeat = now + HeartbeatInterval;
+                Send(MsgType.Heartbeat, Protocol.Heartbeat(now));
+            }
+            if (!_silenceWarned && Stats.LastMessageAt > 0 && now - Stats.LastMessageAt > SilenceWarning)
+            {
+                _silenceWarned = true;
+                CoopLog.Warn("No messages from partner for " + SilenceWarning + " s (game frozen or network down?)");
+            }
+        }
+
+        private UndoHistory TimedApply(string save, UndoHistory restore)
+        {
+            var watch = Stopwatch.StartNew();
+            var before = _game.Apply(save, restore);
+            Stats.LastApplyMs = (float)watch.Elapsed.TotalMilliseconds;
+            return before;
+        }
+
+        private static string Pieces(string save) => CoopLog.Verbose ? GameAdapter.CountPieces(save).ToString() : "?";
+
+        /// <summary>Writes both bridges of the current level as readable JSON, plus the sync state.</summary>
+        public string DumpState(string directory)
+        {
+            Directory.CreateDirectory(directory);
+            var stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            var prefix = Path.Combine(directory, stamp + "-" + (_settings.PlayerName ?? "player"));
+            var lines = new List<string>
+            {
+                "player=" + _settings.PlayerName + " slot=" + _mySlot + " host=" + IsHost + " connected=" + IsConnected,
+                "level=" + _levelKey + " viewing=" + _viewing + " pendingRemote=" + (_pendingRemote != null) + " rebaseline=" + _rebaseline,
+                "partner=" + Partner.Name + " level=" + Partner.LevelKey + " viewing=" + Partner.Viewing,
+                "rtt=" + Stats.LastRttMs.ToString("0") + "ms commits=" + Stats.LocalCommits + " accepted=" + Stats.RemoteAccepted
+                    + " rejected=" + Stats.RemoteRejected + " applied=" + Stats.RemoteApplied + " swaps=" + Stats.Swaps
+            };
+            for (var slot = 0; slot < 2; slot++)
+            {
+                var copy = GetBridge(slot);
+                lines.Add("slot" + slot + ": v" + copy?.Version + "/a" + copy?.Author + " pieces=" + (copy?.Save == null ? 0 : GameAdapter.CountPieces(copy.Save)));
+                File.WriteAllText(prefix + "-slot" + slot + ".json", GameAdapter.Decode(copy?.Save));
+            }
+            if (InLevel && !_game.IsSnapshotBlocked())
+            {
+                File.WriteAllText(prefix + "-onscreen.json", GameAdapter.Decode(_game.Serialize()));
+            }
+            File.WriteAllText(prefix + "-state.txt", string.Join(Environment.NewLine, lines.ToArray()));
+            CoopLog.Info("Dumped state to " + prefix + "-*");
+            foreach (var line in lines)
+            {
+                CoopLog.Info("  " + line);
+            }
+            return prefix;
+        }
 
         private void AddPing(Vector2 world, bool mine) =>
             Pings.Add(new PingMark { World = world, Mine = mine, Time = Time.realtimeSinceStartup });

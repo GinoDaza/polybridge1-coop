@@ -16,12 +16,15 @@ namespace PolyBridgeCoop.Net
         /// <summary>level key: ask the partner to resend every bridge it holds for that level</summary>
         RequestBridges = 5,
         /// <summary>world x, world y: a "look here" ping</summary>
-        Ping = 6
+        Ping = 6,
+        /// <summary>sender's clock (seconds); answered with HeartbeatAck carrying the same value</summary>
+        Heartbeat = 7,
+        HeartbeatAck = 8
     }
 
     public static class Protocol
     {
-        public const int Version = 1;
+        public const int Version = 2;
 
         public static byte[] Hello(string name) => Build(w =>
         {
@@ -59,6 +62,8 @@ namespace PolyBridgeCoop.Net
             w.Write(x);
             w.Write(y);
         });
+
+        public static byte[] Heartbeat(float time) => Build(w => w.Write(time));
 
         public static BinaryReader Read(byte[] payload) => new BinaryReader(new MemoryStream(payload), Encoding.UTF8);
 
