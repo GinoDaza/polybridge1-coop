@@ -1,57 +1,45 @@
 # Poly Bridge Coop
 
-A BepInEx mod that adds two-player co-op to **Poly Bridge 1** (Unity 5.5, Mono, x86).
-Each player runs their own game; the mod links them over TCP (LAN or a virtual LAN such as Radmin VPN).
+Two-player co-op mod for **Poly Bridge 1**. Build on the same bridge at the same time, over LAN or a VPN.
 
-## How it plays
+- Live sync, piece by piece
+- Two bridges per level, one per player: view and edit either one
+- Partner cursor and pings
 
-- Every level has two bridges: the host's and the guest's.
-- You see one bridge at a time and can edit whichever one you are looking at. Press **F2** to switch.
-- Edits sync live, piece by piece (~4 times a second), so both players can build on the same bridge at once.
-  If both change the *same* piece at the same moment, both games settle on one of the two versions.
-- A small box at the top right shows which bridge you are editing and where your partner is.
-  The full panel hides itself when you connect; F1 brings it back.
-- Your partner's cursor shows on the bridge you are both looking at. **F3** pings a spot,
-  with a sound and an arrow at the screen edge if it is out of view. Each player picks their color in the panel.
-- **F1** opens the panel: host, join, "go to partner's level", copy the other bridge here.
-- Physics is never synced: each game simulates the bridge locally.
+## Install
 
-## Setup
+Both players need the same version of the mod.
 
-1. Both players unzip `PolyBridgeCoop.zip` into their Poly Bridge folder, next to `polybridge.exe`
-   (see Development to build it).
-2. If you are not on the same LAN, both join the same Radmin VPN network.
-3. Host: F1 → *Host a game*. Allow `polybridge.exe` through Windows Firewall (TCP 7777) if asked.
-4. Guest: F1 → enter the host's IP (26.x.x.x on Radmin VPN) → *Join that host*.
+1. Download `PolyBridgeCoop.zip` from [Releases](https://github.com/GinoDaza/polybridge1-coop/releases/latest).
+2. Unzip it into the game folder, next to `polybridge.exe`.
 
-Settings (name, port, keys) live in `BepInEx/config/polybridge.coop.cfg`.
-To see the log live in a console window, set `Enabled = true` under `[Logging.Console]` in `BepInEx/config/BepInEx.cfg`.
+## Play
 
-## Development (WSL / Linux)
+1. Not on the same LAN? Join the same VPN first (e.g. Radmin VPN).
+2. Host: press **F1** → *Host a game*. Allow TCP port 7777 in the firewall if asked.
+3. Guest: press **F1** → enter the host's IP → *Join that host*.
 
-Requires the .NET SDK (`dotnet-sdk-10.0`). The game's DLLs are not in the repo: copy them to `lib/`:
+| Key | Action |
+|---|---|
+| F1 | Coop panel |
+| F2 | Switch bridge |
+| F3 | Ping |
+
+Settings: `BepInEx/config/polybridge.coop.cfg`.
+
+## Limitations
+
+- Workshop and Sandbox levels must be opened by hand on both sides.
+- Sandbox terrain and vehicles are not synced.
+
+## Build from source
+
+Only needed to change the mod. Requires the .NET 10 SDK and Bash (WSL or Linux). Copy these DLLs to `lib/`:
+
+- From `polybridge_Data/Managed`: `Assembly-CSharp`, `UnityEngine`, `UnityEngine.UI`
+- From BepInEx 5 x86 (`BepInEx/core`): `BepInEx`, `0Harmony`
 
 ```
-lib/Assembly-CSharp.dll, lib/UnityEngine.dll, lib/UnityEngine.UI.dll   # from polybridge_Data/Managed
-lib/BepInEx.dll, lib/0Harmony.dll                                      # from BepInEx/core
+tools/build-package.sh                  # writes dist/PolyBridgeCoop.zip
+dotnet run --project tests/NetSelfTest  # tests
 ```
-
-- `tools/build-package.sh` builds the mod and writes `dist/PolyBridgeCoop.zip` (BepInEx + mod), ready to share.
-- `tools/install.sh` builds and installs into `POLYBRIDGE_DIR` (default: Steam's standard folder on `C:`, as seen from WSL).
-- `dotnet run --project tests/NetSelfTest` tests the network layer and the sync ordering without the game.
-- Log: `<game>/BepInEx/LogOutput.log`.
-
-## Layout
-
-- `src/PolyBridgeCoop/Game/GameAdapter.cs`: every call into the game's code (save/load bridge, undo, level identity).
-- `src/PolyBridgeCoop/Coop/`: sync logic (`CoopController`), the per-piece merge (`BridgeStore`) and the save format (`BridgeScene`).
-- `src/PolyBridgeCoop/Net/`: framed TCP peer and message encoding.
-- `src/PolyBridgeCoop/UI/`: IMGUI panel and status box (`CoopOverlay`), partner cursor, pings.
-
-## Known limits
-
-- Your partner's edits appear when you are not holding a mouse button or drawing a piece, and clear your current selection.
-- Both players need the same mod version.
-- "Go to partner's level" works for campaign levels; for Workshop and Sandbox, open the same level by hand.
-- Co-editing the sandbox *level* itself (terrain, vehicles) is not synced yet.
-- Loading a bridge from the partner keeps your undo history, but the swap itself is not an undo step.
