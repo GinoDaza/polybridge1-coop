@@ -43,3 +43,7 @@ Only needed to change the mod. Requires the .NET 10 SDK and Bash (WSL or Linux).
 tools/build-package.sh                  # writes dist/PolyBridgeCoop.zip
 dotnet run --project tests/NetSelfTest  # tests
 ```
+
+## License
+
+[MIT](LICENSE). The release zip also includes BepInEx and its dependencies, under [their own licenses](package/BepInEx/plugins/PolyBridgeCoop/THIRD-PARTY-LICENSES.txt).
