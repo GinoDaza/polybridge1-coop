@@ -39,12 +39,17 @@ namespace PolyBridgeCoop.Net
 
         private TcpListener _listener;
         private TcpClient _client;
+        /// <summary>The outgoing attempt still in progress, if any.</summary>
+        private TcpClient _pending;
         private Thread _acceptThread;
         private volatile bool _disposed;
         private int _generation;
 
         public bool IsHost { get; private set; }
         public bool IsConnected { get; private set; }
+        public bool IsConnecting => _pending != null;
+        /// <summary>How long one attempt may take. The system default is over 20 s, too slow to notice a host that just opened.</summary>
+        public int ConnectTimeoutMs { get; set; } = 6000;
         public bool IsActive => _listener != null || _client != null || IsConnected;
 
         public void StartHost(int port)
@@ -57,32 +62,42 @@ namespace PolyBridgeCoop.Net
             _acceptThread.Start();
         }
 
+        /// <summary>Starts one attempt, cancelling any earlier one: a late success would replace the good link on the host.</summary>
         public void Connect(string host, int port)
         {
             Stop();
             IsHost = false;
+            var client = new TcpClient();
             int startGeneration;
             lock (_lock)
             {
                 startGeneration = _generation;
+                _pending = client;
             }
             var thread = new Thread(() =>
             {
                 try
                 {
-                    var client = new TcpClient();
-                    client.Connect(host, port);
-                    if (!IsCurrent(startGeneration))
+                    var attempt = client.BeginConnect(host, port, null, null);
+                    if (!attempt.AsyncWaitHandle.WaitOne(ConnectTimeoutMs))
                     {
-                        // Stop() or another Connect() ran while we were connecting.
-                        client.Close();
-                        return;
+                        throw new TimeoutException("No answer from " + host);
                     }
-                    Attach(client);
+                    client.EndConnect(attempt);
+                    Attach(client, startGeneration);
                 }
                 catch (Exception e)
                 {
-                    Enqueue(new PeerEvent { Kind = PeerEventKind.Error, Text = e.Message });
+                    try { client.Close(); } catch { }
+                    lock (_lock)
+                    {
+                        // Cancelled attempts are not worth reporting.
+                        if (_pending == client)
+                        {
+                            _pending = null;
+                            _inbox.Enqueue(new PeerEvent { Kind = PeerEventKind.Error, Text = e.Message });
+                        }
+                    }
                 }
             }) { IsBackground = true, Name = "coop-connect" };
             thread.Start();
@@ -97,6 +112,11 @@ namespace PolyBridgeCoop.Net
                 {
                     try { _listener.Stop(); } catch { }
                     _listener = null;
+                }
+                if (_pending != null)
+                {
+                    try { _pending.Close(); } catch { }
+                    _pending = null;
                 }
                 CloseClientLocked();
                 _outbox.Clear();
@@ -180,11 +200,18 @@ namespace PolyBridgeCoop.Net
             }
         }
 
-        private void Attach(TcpClient client)
+        /// <param name="expectedGeneration">Set for outgoing links: discard the client if Stop() or Connect() ran meanwhile.</param>
+        private void Attach(TcpClient client, int? expectedGeneration = null)
         {
             int generation;
             lock (_lock)
             {
+                if (expectedGeneration.HasValue && expectedGeneration.Value != _generation)
+                {
+                    client.Close();
+                    return;
+                }
+                _pending = null;
                 // A new partner replaces any previous one.
                 CloseClientLocked();
                 client.NoDelay = true;

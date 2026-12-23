@@ -826,7 +826,7 @@ namespace PolyBridgeCoop.Coop
 
         private void Reconnect()
         {
-            if (_reconnectAddress == null || _peer.IsConnected || Time.realtimeSinceStartup < _nextReconnect)
+            if (_reconnectAddress == null || _peer.IsConnected || _peer.IsConnecting || Time.realtimeSinceStartup < _nextReconnect)
             {
                 return;
             }

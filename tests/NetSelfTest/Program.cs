@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Net;
+using System.Net.Sockets;
 using System.Threading;
 using PolyBridgeCoop.Coop;
 using PolyBridgeCoop.Net;
@@ -18,6 +20,7 @@ internal static class Program
         TestPieceIds();
         TestRandomSessionsConverge();
         TestPeerRoundTrip();
+        TestSingleConnectAttempt();
         Console.WriteLine(_failures == 0 ? "ALL PASSED" : _failures + " FAILED");
         return _failures == 0 ? 0 : 1;
     }
@@ -296,6 +299,49 @@ internal static class Program
 
         guest.Connect("127.0.0.1", port);
         Check(WaitFor(host, PeerEventKind.Connected) != null, "guest can reconnect to the same host");
+    }
+
+    // Retries made while the host is closed must not pile up and land at once, dropping the good link.
+    private static void TestSingleConnectAttempt()
+    {
+        Console.WriteLine("peer: only one connection attempt at a time");
+        // A listener with a full backlog leaves further attempts unanswered, like a host behind a firewall.
+        using var listener = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp);
+        listener.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+        listener.Listen(1);
+        var port = ((IPEndPoint)listener.LocalEndPoint).Port;
+        var fillers = new List<TcpClient>();
+        for (var i = 0; i < 8; i++)
+        {
+            var filler = new TcpClient();
+            fillers.Add(filler);
+            if (!filler.ConnectAsync(IPAddress.Loopback, port).Wait(300)) break;
+        }
+        var queued = fillers.Count - 1;
+        fillers[queued].Close();
+
+        using var guest = new Peer { ConnectTimeoutMs = 500 };
+        guest.Connect("127.0.0.1", port);
+        Check(guest.IsConnecting, "reports the attempt in progress");
+        Check(WaitFor(guest, PeerEventKind.Error, 3000) != null && !guest.IsConnecting, "gives up on an unanswered attempt");
+
+        guest.ConnectTimeoutMs = 10000;
+        for (var i = 0; i < 4; i++)
+        {
+            guest.Connect("127.0.0.1", port);
+            Thread.Sleep(200);
+        }
+        for (var i = 0; i < queued; i++) listener.Accept().Close();
+        var arrived = new List<Socket>();
+        var deadline = DateTime.UtcNow.AddSeconds(5);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (listener.Poll(50000, SelectMode.SelectRead)) arrived.Add(listener.Accept());
+        }
+        Check(arrived.Count == 1, "only the latest attempt reaches the host (" + arrived.Count + ")");
+        Check(guest.IsConnected && !guest.IsConnecting, "and it stays connected");
+        foreach (var socket in arrived) socket.Close();
+        foreach (var filler in fillers) filler.Close();
     }
 
     private static PeerEvent WaitFor(Peer peer, PeerEventKind kind, int timeoutMs = 5000)
