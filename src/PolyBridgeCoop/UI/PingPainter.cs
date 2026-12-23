@@ -22,7 +22,7 @@ namespace PolyBridgeCoop.UI
             CreateAssets();
             var scale = Mathf.Max(1f, Screen.height / 1080f);
             var age = Time.realtimeSinceStartup - ping.Time;
-            var alpha = Mathf.Clamp01(PingMark.Lifetime - age); // fades out during the last second
+            var alpha = Mathf.Clamp01((PingMark.Lifetime - age) / 0.5f); // fades out during the last half second
 
             if (at.x >= 0f && at.x <= Screen.width && at.y >= 0f && at.y <= Screen.height)
             {

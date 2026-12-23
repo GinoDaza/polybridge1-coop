@@ -9,5 +9,6 @@
     <!-- Unity-free sources from the mod, compiled as-is. -->
     <Compile Include="../../src/PolyBridgeCoop/Net/*.cs" />
     <Compile Include="../../src/PolyBridgeCoop/Coop/BridgeStore.cs" />
+    <Compile Include="../../src/PolyBridgeCoop/Coop/BridgeScene.cs" />
   </ItemGroup>
 </Project>

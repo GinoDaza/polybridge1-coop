@@ -74,6 +74,20 @@ namespace PolyBridgeCoop.Game
         private static void Postfix() => CoopController.Instance?.MarkDirty();
     }
 
+    /// <summary>Gives each player their own ids for new pieces, so both can build on one bridge at once.</summary>
+    [HarmonyPatch(typeof(WorldBehaviourScript), "GenerateUniqueObjectID")]
+    internal static class PieceIdPatch
+    {
+        private static void Postfix(ref int __result)
+        {
+            var coop = CoopController.Instance;
+            if (coop != null)
+            {
+                __result = coop.NextPieceId(__result);
+            }
+        }
+    }
+
     /// <summary>
     /// The game autosaves the bridge on screen as the player's own solution. While the player is
     /// looking at the partner's bridge, that would replace their own save with the partner's work.

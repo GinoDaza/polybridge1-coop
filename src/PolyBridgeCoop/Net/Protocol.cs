@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Text;
+using PolyBridgeCoop.Coop;
 
 namespace PolyBridgeCoop.Net
 {
@@ -9,7 +11,7 @@ namespace PolyBridgeCoop.Net
         Hello = 1,
         /// <summary>level key, level display name, viewing slot</summary>
         State = 2,
-        /// <summary>level key, slot, version, author slot, encoded bridge save string</summary>
+        /// <summary>level key, slot, epoch, whether it is the full bridge, changed entries</summary>
         Bridge = 3,
         /// <summary>slot, world x, world y</summary>
         Cursor = 4,
@@ -26,7 +28,7 @@ namespace PolyBridgeCoop.Net
 
     public static class Protocol
     {
-        public const int Version = 2;
+        public const int Version = 3;
 
         public static byte[] Hello(string name) => Build(w =>
         {
@@ -41,14 +43,33 @@ namespace PolyBridgeCoop.Net
             w.Write(viewingSlot);
         });
 
-        public static byte[] Bridge(string levelKey, int slot, int version, int author, string save) => Build(w =>
+        public static byte[] Bridge(string levelKey, int slot, long epoch, bool full, List<Change> changes) => Build(w =>
         {
             w.Write(levelKey ?? string.Empty);
             w.Write(slot);
-            w.Write(version);
-            w.Write(author);
-            w.Write(save ?? string.Empty);
+            w.Write(epoch);
+            w.Write(full);
+            w.Write(changes.Count);
+            foreach (var change in changes)
+            {
+                w.Write(change.Key);
+                w.Write(change.Version);
+                w.Write((byte)change.Author);
+                w.Write(change.Data);
+            }
         });
+
+        /// <summary>Reads the list at the end of a Bridge message.</summary>
+        public static List<Change> ReadChanges(BinaryReader r)
+        {
+            var count = r.ReadInt32();
+            var changes = new List<Change>();
+            for (var i = 0; i < count; i++)
+            {
+                changes.Add(new Change { Key = r.ReadString(), Version = r.ReadInt32(), Author = r.ReadByte(), Data = r.ReadString() });
+            }
+            return changes;
+        }
 
         public static byte[] Cursor(int slot, float x, float y) => Build(w =>
         {

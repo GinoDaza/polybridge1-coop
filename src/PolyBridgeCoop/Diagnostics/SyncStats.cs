@@ -20,7 +20,6 @@ namespace PolyBridgeCoop.Diagnostics
         public int Serializations;
         public float LastSerializeMs;
         public float LastApplyMs;
-        public int LastSaveBytes;
 
         public void Sent(MsgType type, int bytes)
         {

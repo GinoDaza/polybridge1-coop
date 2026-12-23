@@ -7,8 +7,10 @@ Each player runs their own game; the mod links them over TCP (LAN or a virtual L
 
 - Every level has two bridges: the host's and the guest's.
 - You see one bridge at a time and can edit whichever one you are looking at. Press **F2** to switch.
-- Edits sync live (whole bridge, ~4 times a second). If both players edit the same bridge at the same
-  moment, both games settle on the same result (versioned, deterministic tie-break).
+- Edits sync live, piece by piece (~4 times a second), so both players can build on the same bridge at once.
+  If both change the *same* piece at the same moment, both games settle on one of the two versions.
+- A small box at the top right shows which bridge you are editing and where your partner is.
+  The full panel hides itself when you connect; F1 brings it back.
 - Your partner's cursor shows on the bridge you are both looking at. **F3** pings a spot,
   with a sound and an arrow at the screen edge if it is out of view. Each player picks their color in the panel.
 - **F1** opens the panel: host, join, "go to partner's level", copy the other bridge here.
@@ -40,13 +42,14 @@ lib/BepInEx.dll, lib/0Harmony.dll                                      # from Be
 ## Layout
 
 - `src/PolyBridgeCoop/Game/GameAdapter.cs`: every call into the game's code (save/load bridge, undo, level identity).
-- `src/PolyBridgeCoop/Coop/`: sync logic (`CoopController`) and the versioned bridge store (`BridgeStore`).
+- `src/PolyBridgeCoop/Coop/`: sync logic (`CoopController`), the per-piece merge (`BridgeStore`) and the save format (`BridgeScene`).
 - `src/PolyBridgeCoop/Net/`: framed TCP peer and message encoding.
-- `src/PolyBridgeCoop/UI/CoopOverlay.cs`: IMGUI panel, status line, partner cursor, pings.
+- `src/PolyBridgeCoop/UI/CoopOverlay.cs`: IMGUI panel, status box, partner cursor, pings.
 
-## Known limits (v0.1)
+## Known limits
 
-- Whole-bridge sync: fine on LAN, but a very large bridge edited by both at once means one edit wins.
+- Your partner's edits appear when you are not holding a mouse button or drawing a piece, and clear your current selection.
+- Both players need the same mod version.
 - "Go to partner's level" works for campaign levels; for Workshop and Sandbox, open the same level by hand.
 - Co-editing the sandbox *level* itself (terrain, vehicles) is not synced yet.
 - Loading a bridge from the partner keeps your undo history, but the swap itself is not an undo step.

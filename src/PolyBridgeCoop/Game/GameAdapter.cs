@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using HarmonyLib;
+using PolyBridgeCoop.Coop;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace PolyBridgeCoop.Game
 {
@@ -14,6 +16,7 @@ namespace PolyBridgeCoop.Game
     {
         private WorldBehaviourScript _world;
         private LevelManager _levels;
+        private DesktopUIManager _desktopUi;
 
         public WorldBehaviourScript World
         {
@@ -90,6 +93,8 @@ namespace PolyBridgeCoop.Game
             return world != null && !Transitioning(world);
         }
 
+        public bool IsSimulating => World != null && World.IsSimulating();
+
         /// <summary>True while a snapshot of the bridge would be meaningless (simulation, camera moves, level switch).</summary>
         public bool IsSnapshotBlocked()
         {
@@ -104,53 +109,34 @@ namespace PolyBridgeCoop.Game
             return world == null || world.IsDrawing() || world.IsPasting() || Input.GetMouseButton(0) || Input.GetMouseButton(1);
         }
 
-        /// <summary>The whole bridge as the game's own compressed save string.</summary>
-        public string Serialize() => World.SaveUserProgressToBase64String();
-
-        /// <summary>Readable JSON of a save string (for logs and dumps).</summary>
-        public static string Decode(string save) =>
-            string.IsNullOrEmpty(save) ? string.Empty : UserProgressManager.GetJSONFromSaveFileString(save);
-
-        /// <summary>Number of pieces (anchors included) in a save string.</summary>
-        public static int CountPieces(string save)
-        {
-            var json = Decode(save);
-            var count = 0;
-            for (var i = json.IndexOf("\"id\"", System.StringComparison.Ordinal); i >= 0; i = json.IndexOf("\"id\"", i + 4, System.StringComparison.Ordinal))
-            {
-                count++;
-            }
-            return count;
-        }
+        /// <summary>The bridge in the scene.</summary>
+        public BridgeScene ReadScene() =>
+            BridgeScene.Parse(UserProgressManager.GetJSONFromSaveFileString(World.SaveUserProgressToBase64String()));
 
         /// <summary>Writes a bridge to the current campaign level's autosave slot, as the game itself would.</summary>
-        public void SaveAsAutosave(string save)
+        public void SaveAsAutosave(BridgeScene bridge)
         {
             var level = Levels?.currentActiveLevel;
-            if (level == null || string.IsNullOrEmpty(save) || level.levelCategory == LevelManager.LevelCategory.Other
+            if (level == null || bridge == null || level.levelCategory == LevelManager.LevelCategory.Other
                 || level.levelCategory == LevelManager.LevelCategory.Sandbox || level.fileType == LevelManager.FileType.WorkshopItem)
             {
                 return;
             }
             var progress = Singleton<UserProgressManager>.Instance;
             // The loader returns its internal list: copy it before saving.
-            var objects = new List<WorldBehaviourScript.ObjectSaveParameters>(progress.LoadLevelProgressFromJSONString(Decode(save)));
+            var objects = new List<WorldBehaviourScript.ObjectSaveParameters>(progress.LoadLevelProgressFromJSONString(bridge.ToJson()));
             if (objects.Count > 0)
             {
                 progress.SaveCampaignLevelProgressToFullFilePath(objects, progress.GetAutoSaveSlotForLevelName(level.levelName));
             }
         }
 
-        public string EmptyBridge() =>
-            Singleton<UserProgressManager>.Instance.SaveCampaignToString(new List<WorldBehaviourScript.ObjectSaveParameters>(), string.Empty);
-
         /// <summary>Replaces the bridge in the scene. Returns the undo history that was in place before.</summary>
-        public UndoHistory Apply(string save, UndoHistory restore)
+        public UndoHistory Apply(BridgeScene bridge, UndoHistory restore)
         {
             var before = CaptureUndo();
-            var json = UserProgressManager.GetJSONFromSaveFileString(string.IsNullOrEmpty(save) ? EmptyBridge() : save);
             // Clears the scene, loads the pieces and hydraulics, and refreshes the budget.
-            World.PolyTwitchLoadSuggestion(json);
+            World.PolyTwitchLoadSuggestion(bridge.ToJson());
             RestoreUndo(restore);
             return before;
         }
@@ -195,6 +181,41 @@ namespace PolyBridgeCoop.Game
             {
                 sounds.PlaySound(StaticStrings.SoundUIAttention);
             }
+        }
+
+        /// <summary>
+        /// How far down, in pixels, the game's own top bar reaches in the part of the screen right of
+        /// <paramref name="left"/>. 0 when it is hidden.
+        /// </summary>
+        public float TopBarBottom(float left)
+        {
+            if (_desktopUi == null)
+            {
+                _desktopUi = Object.FindObjectOfType<DesktopUIManager>();
+            }
+            var bar = _desktopUi != null ? _desktopUi.topBar : null;
+            var canvas = bar != null && bar.activeInHierarchy ? bar.GetComponentInParent<Canvas>() : null;
+            if (canvas == null)
+            {
+                return 0f;
+            }
+            canvas = canvas.rootCanvas;
+            var cam = canvas.renderMode == RenderMode.ScreenSpaceOverlay ? null : canvas.worldCamera;
+            var corners = new Vector3[4];
+            var bottom = 0f;
+            foreach (var graphic in bar.GetComponentsInChildren<Graphic>())
+            {
+                graphic.rectTransform.GetWorldCorners(corners); // bottom left, top left, top right, bottom right
+                var low = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+                var high = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+                // Skip full-screen click catchers: only what sits along the top edge counts.
+                if (high.x > left && low.x < Screen.width && low.y < Screen.height && high.y - low.y < Screen.height * 0.25f
+                    && high.y > Screen.height * 0.75f)
+                {
+                    bottom = Mathf.Max(bottom, Screen.height - low.y);
+                }
+            }
+            return bottom;
         }
 
         public bool TryMouseWorld(out Vector2 world)

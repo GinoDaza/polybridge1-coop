@@ -7,7 +7,7 @@ using UnityEngine;
 
 namespace PolyBridgeCoop.UI
 {
-    /// <summary>IMGUI overlay: status line, coop panel (F1), debug panel (F4), partner cursor and pings.</summary>
+    /// <summary>IMGUI overlay: small status box, coop panel (F1), debug panel (F4), partner cursor and pings.</summary>
     public sealed class CoopOverlay : MonoBehaviour
     {
         private static readonly Color[] Palette =
@@ -19,7 +19,11 @@ namespace PolyBridgeCoop.UI
         private CoopController _coop;
         private bool _showPanel = true;
         private bool _showDebug;
-        private Rect _panelRect = new Rect(20, 60, 360, 10);
+        private Rect _panelRect = new Rect(0, 0, 360, 10);
+        private bool _panelPlaced;
+        private bool _wasTogether;
+        private float _topBarBottom;
+        private float _nextTopBarCheck;
         private Rect _debugRect = new Rect(400, 60, 400, 10);
         private string _lastDump;
         private string _address;
@@ -54,8 +58,15 @@ namespace PolyBridgeCoop.UI
         {
             GUI.depth = -1000;
             DrawWorldMarks();
-            DrawStatusLine();
-            if (_showPanel)
+            if (Event.current.type == EventType.Layout)
+            {
+                UpdateLayout();
+            }
+            if (!_showPanel)
+            {
+                DrawHud();
+            }
+            else
             {
                 _panelRect = GUILayout.Window(0x0C0091, _panelRect, DrawPanel, "Poly Bridge Coop  (" + _coop.Settings.TogglePanel.Value + " to hide)");
             }
@@ -67,40 +78,125 @@ namespace PolyBridgeCoop.UI
             InputBlock.Typing = GUIUtility.keyboardControl != 0 && (_showPanel || _showDebug);
         }
 
-        private void DrawStatusLine()
+        /// <summary>Keeps our boxes at the top right, just below the game's own top bar.</summary>
+        private void UpdateLayout()
         {
-            var partner = _coop.PartnerName;
-            var text = "Coop: " + (_coop.IsConnected && _coop.Partner.Name != null ? "connected to " + partner : _coop.Status);
-            if (_coop.InLevel && _coop.IsConnected)
+            var together = _coop.IsConnected && _coop.Partner.Name != null;
+            if (together && !_wasTogether && !_coop.ProtocolMismatch)
             {
-                text += "   |   You are editing: " + SlotLabel(_coop.Viewing)
-                        + "  (" + _coop.Settings.SwapBridge.Value + ": switch to " + SlotLabel(1 - _coop.Viewing) + ")";
+                // Connected: the panel has done its job, leave only the small box.
+                _showPanel = false;
+                GUIUtility.keyboardControl = 0;
             }
-            var p = _coop.Partner;
-            if (p.LevelKey != null && p.LevelKey != _coop.LevelKey)
+            _wasTogether = together;
+            if (Time.realtimeSinceStartup >= _nextTopBarCheck)
             {
-                text += "   |   " + partner + " is on another level: " + p.LevelName;
+                _nextTopBarCheck = Time.realtimeSinceStartup + 0.5f;
+                _topBarBottom = _coop.Game.TopBarBottom(Screen.width - 380f);
             }
-            else if (p.LevelKey != null && p.Viewing >= 0)
+            if (!_panelPlaced)
             {
-                text += "   |   " + partner + " is editing: " + (p.Viewing == _coop.MySlot ? "your bridge" : "their own bridge");
+                _panelPlaced = true;
+                _panelRect.x = Screen.width - _panelRect.width - 10f;
+                _panelRect.y = Mathf.Max(60f, _topBarBottom + 8f);
             }
-            // The latest message (e.g. why F2 did nothing) shows here for a few seconds.
-            var notices = _coop.Notifications.Visible();
-            if (notices.Count > 0)
-            {
-                text += "   |   " + notices[notices.Count - 1].Text;
-            }
-            var style = new GUIStyle(GUI.skin.box) { alignment = TextAnchor.MiddleLeft, fontSize = 13 };
-            var size = style.CalcSize(new GUIContent(text));
-            GUI.Box(new Rect(10, 10, size.x + 10, 26), text, style);
+            // A smaller window must not leave the panel out of reach.
+            _panelRect.x = Mathf.Clamp(_panelRect.x, 0f, Mathf.Max(0f, Screen.width - _panelRect.width));
+            _panelRect.y = Mathf.Clamp(_panelRect.y, 0f, Mathf.Max(0f, Screen.height - 40f));
         }
+
+        /// <summary>The only thing on screen while the panel is hidden: which bridge this is and where the partner is.</summary>
+        private void DrawHud()
+        {
+            if (Event.current.type != EventType.Repaint)
+            {
+                return;
+            }
+            var keys = _coop.Settings;
+            var connected = _coop.IsConnected && _coop.Partner.Name != null;
+            string title;
+            var color = Color.white;
+            if (connected && _coop.InLevel)
+            {
+                title = _coop.IsViewingPartner ? _coop.PartnerName + "'s bridge" : "Your bridge";
+                color = _coop.IsViewingPartner ? _coop.PartnerColor : _coop.MyColor;
+            }
+            else
+            {
+                title = connected ? "Connected" : _coop.IsActive ? _coop.Status : "Co-op";
+            }
+            var detail = connected ? PartnerPlace() : null;
+            // A message (e.g. why F2 did nothing) takes the place of the key hints for a few seconds.
+            var footer = LatestNotice() ?? (connected && _coop.InLevel ? keys.SwapBridge.Value + " switch   " : string.Empty) + keys.TogglePanel.Value + " menu";
+
+            var scale = Mathf.Max(1f, Screen.height / 1080f);
+            var titleStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(17f * scale), fontStyle = FontStyle.Bold, wordWrap = true };
+            titleStyle.normal.textColor = color;
+            var textStyle = new GUIStyle(GUI.skin.label) { fontSize = Mathf.RoundToInt(13f * scale), wordWrap = true };
+            textStyle.normal.textColor = new Color(1f, 1f, 1f, 0.85f);
+
+            var pad = 8f * scale;
+            var width = 60f * scale;
+            foreach (var line in new[] { detail, footer })
+            {
+                width = Mathf.Max(width, LineWidth(textStyle, line));
+            }
+            width = Mathf.Min(Mathf.Max(width, LineWidth(titleStyle, title)), 240f * scale);
+            var titleHeight = titleStyle.CalcHeight(new GUIContent(title), width);
+            var detailHeight = detail == null ? 0f : textStyle.CalcHeight(new GUIContent(detail), width);
+            var footerHeight = textStyle.CalcHeight(new GUIContent(footer), width);
+            var box = new Rect(Screen.width - width - 2f * pad - 10f, _topBarBottom + 8f, width + 2f * pad, titleHeight + detailHeight + footerHeight + pad);
+
+            GUI.color = new Color(0f, 0f, 0f, 0.55f);
+            GUI.DrawTexture(box, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            var y = box.y + pad / 2f;
+            GUI.Label(new Rect(box.x + pad, y, width, titleHeight), title, titleStyle);
+            y += titleHeight;
+            if (detail != null)
+            {
+                GUI.Label(new Rect(box.x + pad, y, width, detailHeight), detail, textStyle);
+                y += detailHeight;
+            }
+            GUI.Label(new Rect(box.x + pad, y, width, footerHeight), footer, textStyle);
+        }
+
+        private string PartnerPlace()
+        {
+            var p = _coop.Partner;
+            var name = _coop.PartnerName;
+            if (p.LevelKey == null)
+            {
+                return name + " is in the menus";
+            }
+            if (p.LevelKey != _coop.LevelKey)
+            {
+                return name + " is on " + p.LevelName;
+            }
+            return p.Viewing == _coop.Viewing ? name + " is here too"
+                : name + (p.Viewing == _coop.MySlot ? " is on your bridge" : " is on their bridge");
+        }
+
+        private string LatestNotice()
+        {
+            var notices = _coop.Notifications.Visible();
+            return notices.Count > 0 ? notices[notices.Count - 1].Text : null;
+        }
+
+        // One extra pixel: rounding must not wrap a line that fits.
+        private static float LineWidth(GUIStyle style, string line) =>
+            line == null ? 0f : new GUIStyle(style) { wordWrap = false }.CalcSize(new GUIContent(line)).x + 1f;
 
         private void DrawPanel(int id)
         {
             var s = _coop.Settings;
             var partner = _coop.PartnerName;
             GUILayout.Label(_coop.Status);
+            var notice = LatestNotice();
+            if (notice != null)
+            {
+                GUILayout.Label(notice);
+            }
 
             GUILayout.BeginHorizontal();
             GUILayout.Label("Your name", GUILayout.Width(80));
@@ -161,7 +257,7 @@ namespace PolyBridgeCoop.UI
                     _coop.SwapView();
                 }
                 var other = _coop.GetBridge(1 - _coop.Viewing);
-                GUI.enabled = other?.Save != null;
+                GUI.enabled = other != null;
                 var confirming = Time.realtimeSinceStartup < _confirmCopyUntil;
                 var label = confirming
                     ? "Click again to overwrite (can't be undone)"
@@ -229,13 +325,13 @@ namespace PolyBridgeCoop.UI
             GUILayout.Label("Bridge updates sent: " + st.LocalCommits + ", received: " + st.RemoteAccepted
                             + ", loaded on screen: " + st.RemoteApplied + ", ignored as outdated: " + st.RemoteRejected);
             GUILayout.Label("Last save: " + st.LastSerializeMs.ToString("0.0") + " ms, last load: " + st.LastApplyMs.ToString("0.0")
-                            + " ms, bridge size: " + st.LastSaveBytes + " chars");
+                            + " ms");
             for (var slot = 0; slot < 2; slot++)
             {
                 var copy = _coop.GetBridge(slot);
                 var owner = slot == _coop.MySlot ? "my bridge" : "partner's bridge";
                 GUILayout.Label("Slot " + slot + " (" + owner + "): " + (copy == null ? "not received"
-                    : "version " + copy.Version + ", last edited by " + (copy.Author == _coop.MySlot ? "me" : "partner")));
+                    : "version " + copy.Version + ", last edited by " + (copy.LastAuthor == _coop.MySlot ? "me" : "partner")));
             }
             GUILayout.Label("Partner update waiting: " + (_coop.HasPendingRemote ? "yes, loads when you release the mouse" : "no"));
             _coop.Settings.Verbose = GUILayout.Toggle(_coop.Settings.Verbose, "Detailed log");
