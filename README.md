@@ -18,12 +18,14 @@ Each player runs their own game; the mod links them over TCP (LAN or a virtual L
 
 ## Setup
 
-1. Both players install the package (below) into their Poly Bridge folder.
+1. Both players unzip `PolyBridgeCoop.zip` into their Poly Bridge folder, next to `polybridge.exe`
+   (see Development to build it).
 2. If you are not on the same LAN, both join the same Radmin VPN network.
 3. Host: F1 → *Host a game*. Allow `polybridge.exe` through Windows Firewall (TCP 7777) if asked.
 4. Guest: F1 → enter the host's IP (26.x.x.x on Radmin VPN) → *Join that host*.
 
 Settings (name, port, keys) live in `BepInEx/config/polybridge.coop.cfg`.
+To see the log live in a console window, set `Enabled = true` under `[Logging.Console]` in `BepInEx/config/BepInEx.cfg`.
 
 ## Development (WSL / Linux)
 
@@ -44,7 +46,7 @@ lib/BepInEx.dll, lib/0Harmony.dll                                      # from Be
 - `src/PolyBridgeCoop/Game/GameAdapter.cs`: every call into the game's code (save/load bridge, undo, level identity).
 - `src/PolyBridgeCoop/Coop/`: sync logic (`CoopController`), the per-piece merge (`BridgeStore`) and the save format (`BridgeScene`).
 - `src/PolyBridgeCoop/Net/`: framed TCP peer and message encoding.
-- `src/PolyBridgeCoop/UI/CoopOverlay.cs`: IMGUI panel, status box, partner cursor, pings.
+- `src/PolyBridgeCoop/UI/`: IMGUI panel and status box (`CoopOverlay`), partner cursor, pings.
 
 ## Known limits
 
